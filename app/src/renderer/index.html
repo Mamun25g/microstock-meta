@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' file: blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Microstock Meta</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img class="logo" src="../assets/icon.png" alt="Microstock Meta">
+    <div>
+      <h1>Microstock Meta <span class="ver">v0.8.1</span></h1>
+      <p>Title &bull; Description &bull; Keywords &mdash; Gemini</p>
+    </div>
+  </div>
+  <div class="top-meta"><span id="topFileCount" class="pill">0 Files</span><span id="topSelection" class="top-selection">No Selection</span></div>
+  <div class="header-actions">
+    <button id="btnHome" class="btn ghost hidden">&#8962; Home</button>
+    <button id="btnSaveProject" class="btn ghost">Save Project</button>
+    <button id="btnLoadProject" class="btn ghost">Load Project</button>
+    <button id="btnRegenAll" class="btn ghost">&#8635; Regenerate All</button>
+    <button id="btnHistory" class="btn ghost">History</button>
+    <button id="btnHelp" class="btn ghost">Help</button>
+    <button id="btnSettings" class="btn ghost">&#9881; Settings</button>
+  </div>
+</header>
+
+<section id="updateBar" class="update-bar hidden">
+  <span id="updateBarText"></span>
+  <span class="update-bar-actions">
+    <button id="btnUpdateDownload" class="btn small primary hidden">Download update</button>
+    <button id="btnUpdateRestart" class="btn small success hidden">Restart to update</button>
+    <button id="btnUpdateDismiss" class="btn small ghost">Later</button>
+  </span>
+</section>
+
+<section id="restoreBar" class="update-bar hidden">
+  <span id="restoreBarText"></span>
+  <span class="update-bar-actions">
+    <button id="btnRestoreBackup" class="btn small success">Restore</button>
+    <button id="btnDiscardBackup" class="btn small ghost">Discard</button>
+  </span>
+</section>
+
+<section id="homeView" class="home card">
+  <div class="home-arrow">&#8593;</div>
+  <h2 class="home-title">Select files or a folder &amp; generate SEO-friendly metadata</h2>
+  <div class="home-grid">
+    <div class="home-left">
+      <div id="homeFileCount" class="home-count">0 files selected</div>
+      <div class="home-select-row">
+        <button id="btnHomeSelectFiles" class="btn home-select">&#128196; Select Files</button>
+        <button id="btnHomeSelectFolder" class="btn home-select">&#128193; Select Folder</button>
+      </div>
+      <button id="btnHomeGenerate" class="btn primary home-generate">&#9889; Generate</button>
+      <p class="hint home-drop-hint">or drag &amp; drop files anywhere on this screen</p>
+    </div>
+    <div class="home-right">
+      <div class="home-param">
+        <div class="home-param-head"><span>Title Length</span>
+          <span class="segmented" id="homeTitleModeSeg">
+            <button data-title-mode="fixed">Fixed</button><button data-title-mode="auto">Auto</button>
+          </span></div>
+        <div class="home-slider-row"><input type="range" id="homeTitleLength" min="40" max="200" step="1"><strong id="homeTitleLengthVal">96</strong></div>
+      </div>
+      <div class="home-param">
+        <div class="home-param-head"><span>Description Length</span></div>
+        <div class="home-slider-row"><input type="range" id="homeDescLength" min="80" max="500" step="5"><strong id="homeDescLengthVal">190</strong></div>
+      </div>
+      <div class="home-param">
+        <div class="home-param-head"><span>Keyword Count</span></div>
+        <div class="home-slider-row"><input type="range" id="homeKeywordCount" min="10" max="50" step="1"><strong id="homeKeywordCountVal">50</strong></div>
+      </div>
+      <div class="home-param">
+        <div class="home-param-head"><span>Seasonal Preset</span></div>
+        <select id="homeSeasonalPreset" class="home-preset">
+          <option value="">None</option><option value="ramadan">Ramadan</option>
+          <option value="eid">Eid</option><option value="christmas">Christmas</option>
+          <option value="valentine">Valentine</option><option value="newyear">New Year</option>
+          <option value="halloween">Halloween</option>
+        </select>
+      </div>
+      <div class="home-param">
+        <div class="home-param-head"><span>Keyword Format</span></div>
+        <span class="segmented wide" id="homeKeywordFormatSeg">
+          <button data-kw-format="single">Single</button><button data-kw-format="double">Double</button><button data-kw-format="mixed">Mixed</button><button data-kw-format="auto">&#9998; Auto</button>
+        </span>
+      </div>
+    </div>
+  </div>
+  <p class="hint home-formats">Supported formats: JPG, PNG, WebP, SVG, EPS, AI (images) and MP4, MOV (videos).</p>
+  <p class="hint home-formats">EPS/AI files need Ghostscript (see Settings), or a JPG preview with the same name beside them. AI files must be saved with &ldquo;Create PDF Compatible File&rdquo; (Illustrator default).</p>
+</section>
+
+<section class="toolbar card hidden" id="toolbarCard">
+  <div class="toolbar-row">
+    <div class="tool-group">
+      <button id="btnAddFiles" class="btn primary">+ Add Files</button>
+      <button id="btnAddFolder" class="btn">Add Folder</button>
+      <button id="btnClearDone" class="btn ghost">Clear Completed</button>
+      <button id="btnClearAll" class="btn ghost danger">Clear All</button>
+    </div>
+    <div class="tool-group">
+      <button id="btnGenerate" class="btn success big">&#9654; Generate All</button>
+      <button id="btnRegenFailed" class="btn warn big" disabled title="Retry only the files that failed — successful files stay untouched">&#8635; Regenerate Failed (0)</button>
+      <button id="btnPause" class="btn" disabled>Pause</button>
+      <button id="btnStop" class="btn danger" disabled>Stop</button>
+    </div>
+  </div>
+  <div class="toolbar-row embed-row">
+    <div class="tool-group">
+      <button id="btnEmbedAll" class="btn success">Embed Metadata</button>
+      <button id="btnEmbedFolder" class="btn small ghost">Output folder&hellip;</button>
+      <label class="check"><input type="checkbox" id="chkEmbedOverwrite"> Write into originals (overwrite)</label>
+    </div>
+    <span id="embedFolderLabel" class="hint">Copies go to an &ldquo;embedded&rdquo; folder beside each file. Originals stay untouched.</span>
+  </div>
+  <div class="toolbar-row export-row">
+    <span class="export-label">Export CSV</span>
+    <span id="exportButtons" class="tool-group"></span>
+    <button class="btn small primary" id="btnExportAll">Export All Selected</button>
+    <button class="btn small success" id="btnUploadPack">One-Click Upload Pack (ZIP)</button>
+    <button class="btn small" id="btnDepositphotosZips">Depositphotos ZIPs (EPS+JPG)</button>
+  </div>
+</section>
+
+<section class="statusbar card hidden" id="statusCard">
+  <div class="results-bar">
+    <div class="counts" id="counts">No files yet &mdash; drag &amp; drop previews here, or use Add Files.</div>
+    <div class="stats" id="stats"></div>
+  </div>
+  <div class="folder-line hint" id="folderLine"></div>
+  <div class="actions-bar">
+    <button id="btnSaveAll" class="btn success small">Save All Changes</button>
+    <button id="btnBulkEdit" class="btn small">Bulk Edit</button>
+    <button id="btnCleanup" class="btn small">Cleanup</button>
+    <button id="btnRename" class="btn small">Rename Files</button>
+    <button id="btnViewResult" class="btn small">View Result</button>
+    <button id="btnReverseAll" class="btn small">Reverse Prompts</button>
+    <button id="btnFilterFailed" class="btn small filter-chip" aria-pressed="false" title="Show only the failed files">Show Failed Only</button>
+    <span class="hint">Save All Changes writes your edits back into the output files.</span>
+  </div>
+  <div class="progress-wrap"><div id="progressBar"></div></div>
+  <div class="engine-status">
+    <span id="geminiStatus" class="pill">Gemini: checking&hellip;</span>
+  </div>
+</section>
+
+<main id="dropZone">
+  <div id="emptyState">
+    <div class="empty-icon">&#8593;</div>
+    <h2>Drop design previews here</h2>
+    <p>JPG / PNG / WebP / SVG / EPS / AI / MP4 / MOV. EPS and Illustrator AI files need Ghostscript (see Settings), or a JPG preview with the same name beside them. AI files must be saved with &ldquo;Create PDF Compatible File&rdquo; (Illustrator default). Videos are sent to Gemini directly for metadata generation.</p>
+  </div>
+  <div id="itemList"></div>
+</main>
+
+<div id="settingsModal" class="modal hidden">
+  <div class="modal-box wide">
+    <div class="modal-head"><h2>Settings</h2><button id="btnCloseSettings" class="btn ghost small">&#10005; Close</button></div>
+    <div class="settings-layout">
+      <nav class="settings-nav">
+        <button data-tab="ai" class="active">AI Parameters</button>
+        <button data-tab="api">API Configuration</button>
+        <button data-tab="account">Account / Login</button>
+        <button data-tab="csv">CSV Export</button>
+        <button data-tab="prompts">Custom Prompts</button>
+        <button data-tab="eps">EPS / Embed</button>
+        <button data-tab="appearance">Appearance</button>
+        <button data-tab="about">About / Updates</button>
+      </nav>
+      <div class="settings-panels">
+        <section data-panel="ai">
+          <h3>AI Generation Parameters</h3>
+          <label>Title Length
+            <span class="row"><select id="setTitleMode"><option value="fixed">Fixed</option><option value="auto">Auto</option></select>
+            <input type="range" id="setTitleLength" min="40" max="200" step="1"><strong id="titleLengthVal"></strong></span>
+            <span class="hint">Adobe Stock CSV titles are capped at 70 characters on export. Freepik accepts longer titles.</span></label>
+          <label>Description Length
+            <span class="row"><input type="range" id="setDescLength" min="80" max="500" step="5"><strong id="descLengthVal"></strong></span></label>
+          <label>Keyword Count
+            <span class="row"><input type="range" id="setKeywordCount" min="10" max="50" step="1"><strong id="keywordCountVal"></strong></span></label>
+          <label>Keyword Format
+            <select id="setKeywordFormat">
+              <option value="auto">Auto (AI decides)</option><option value="single">Single words</option>
+              <option value="double">Double-word phrases</option><option value="mixed">Mixed</option>
+            </select></label>
+          <label class="check"><input type="checkbox" id="setPeriodTitle"> Add a period (.) at the end of the title</label>
+          <label class="check"><input type="checkbox" id="setPeriodDesc"> Add a period (.) at the end of the description</label>
+          <h4>Categories (CSV only &mdash; never embedded in files)</h4>
+          <label class="check"><input type="checkbox" id="setEnableSsCat"> Enable Shutterstock Categories</label>
+          <label class="check"><input type="checkbox" id="setEnableAdobeCat"> Enable Adobe Stock Categories</label>
+          <h4>Positive Keywords</h4>
+          <label><textarea id="setPositive" rows="2" placeholder="Comma separated, e.g. flat design, vector illustration"></textarea></label>
+          <label>Positive scope
+            <select id="setPositiveScope"><option value="keywords">Keywords only</option><option value="all">Title + Description + Keywords</option></select></label>
+          <h4>Negative Keywords</h4>
+          <label><textarea id="setNegative" rows="2" placeholder="Comma separated &mdash; these will never be used"></textarea></label>
+          <label>Banned words <textarea id="setBanned" rows="2" placeholder="Comma separated, e.g. nike, adidas, disney"></textarea></label>
+          <label>Custom instructions (all files) <textarea id="setCustom" rows="3" placeholder="e.g. Always mention flat vector style"></textarea></label>
+          <h4>Prefix / Suffix Tags</h4>
+          <label>Prefix tags (always first) <input type="text" id="setPrefixTags" placeholder="e.g. ramadan kareem, islamic greeting"></label>
+          <label>Suffix tags (always last) <input type="text" id="setSuffixTags" placeholder="e.g. flat design, vector illustration"></label>
+          <label class="check"><input type="checkbox" id="setColorPalette"> Add color-palette keywords (up to 3 dominant colors, detected locally)</label>
+          <label>Seasonal Prompt Preset
+            <select id="setSeasonalPreset">
+              <option value="">None</option><option value="ramadan">Ramadan</option>
+              <option value="eid">Eid</option><option value="christmas">Christmas</option>
+              <option value="valentine">Valentine</option><option value="newyear">New Year</option>
+              <option value="halloween">Halloween</option>
+            </select>
+            <span class="hint">Adds seasonal focus (Ramadan, Eid, Christmas&hellip;) to generation where relevant.</span></label>
+        </section>
+        <section data-panel="api" class="hidden">
+          <h3>Gemini API</h3>
+          <label>Gemini API Key <span class="hint" id="keyState"></span>
+            <input type="password" id="setApiKey" placeholder="Paste your free key (stored encrypted on this PC)" autocomplete="off"></label>
+          <p class="hint">One key is enough: quota is per project, not per key, so extra keys in the same project do not add quota. Create a free key at <a href="#" id="linkAiStudio">Google AI Studio</a> &mdash; no card required. Never share your key.
+          <button id="btnClearKey" class="btn small ghost danger">Remove saved key</button></p>
+          <label>Gemini Model <input type="text" id="setGeminiModel"></label>
+          <label>Parallel requests (1&ndash;5) <input type="number" id="setConcurrency" min="1" max="5" step="1"></label>
+          <label>Requests per minute <input type="number" id="setRpm" min="1" max="1000" step="1">
+            <span class="hint">Free Flash-Lite is about 15/min (default 15). Raise this on a paid tier.</span></label>
+        </section>
+        <section data-panel="account" class="hidden">
+          <h3>Account / Login</h3>
+          <label>Account Server URL
+            <input type="text" id="setAccountServerUrl" placeholder="Leave empty for no login / built-in default, e.g. https://accounts.example.com" autocomplete="off" spellcheck="false">
+            <span class="hint"><strong>Empty (default) = no login</strong> &mdash; the app opens directly, as before, unless this version includes a built-in default account server, in which case leaving this empty uses that default server and sign-in is required. Enter a URL here to override the built-in default. Once a server is in effect, sign-in with email + password is required on every launch (new users can create an account from the <strong>Sign Up</strong> tab), and this PC counts as one device on that account. Clearing the URL and saving goes back to the built-in default (or no login when there is none) and signs this PC out if the server changed.</span></label>
+          <p class="hint" id="accountStatus">No account server set &mdash; login is off.</p>
+          <p class="hint">If the account server cannot be reached at launch, a signed-in PC keeps working offline for up to <strong>3 days</strong> from the last successful check, unless the account itself has expired. Your sign-in token is stored encrypted on this PC; your password is never stored.</p>
+        </section>
+        <section data-panel="csv" class="hidden">
+          <h3>CSV Export Settings</h3>
+          <label class="check"><input type="checkbox" id="setCsvAskWhere"> Ask where to save on export</label>
+          <p class="hint">CSV files are never created automatically. On Export, only the ticked marketplaces below are written, into a <strong>CSV</strong> subfolder of the output folder (or of the folder you choose). Embed creates no CSV.</p>
+          <h4>Select Marketplaces</h4>
+          <div id="marketplaceToggles" class="market-grid"></div>
+          <p class="hint">Dreamstime: tick it to export dreamstime.csv (Filename, Title, Description, Keywords, Category). Published sources disagree on Dreamstime&rsquo;s exact CSV format, so <strong>verify it in your Dreamstime contributor area</strong> before a big batch. For AI-generated files the CSV uses the required Illustrations &amp; Clipart/Generative AI category and adds an AI disclosure to the description &mdash; Dreamstime also rejects realistic AI faces and editorial AI. iStock (ESP), 123RF, Vecteezy and Pond5 formats were verified; Pond5 prices are set in its portal.</p>
+          <h4>One-Click Upload Pack</h4>
+          <p class="hint">The Upload Pack button (results screen) makes one ZIP per ticked marketplace containing your embedded copies plus that site&rsquo;s CSV in a CSV folder inside the ZIP.</p>
+          <h4>Depositphotos</h4>
+          <p class="hint">Depositphotos wants each vector uploaded as <strong>one ZIP per design</strong> containing the EPS (or AI) file plus a JPG preview with the same name. Use the <strong>Depositphotos ZIPs (EPS+JPG)</strong> button on the results screen after embedding: it creates a <strong>Depositphotos</strong> subfolder with one ZIP per design (embedded metadata and 5-star rating inside) plus depositphotos.csv. Ticking Depositphotos above also makes the Upload Pack create these per-design ZIPs, and Export writes depositphotos.csv (Filename, Title, Description, Keywords; Filename is the ZIP name for vectors). <strong>Verify the CSV format in your Depositphotos contributor area</strong> before a big batch.</p>
+        </section>
+        <section data-panel="prompts" class="hidden">
+          <h3>Custom Prompts by File Type</h3>
+          <p class="hint">Extra instructions per file type (max 500 characters each).</p>
+          <label>JPG files <textarea id="setPromptJpg" rows="3" maxlength="500" placeholder="e.g. Focus on vivid colors"></textarea></label>
+          <label>PNG files <textarea id="setPromptPng" rows="3" maxlength="500" placeholder="e.g. Emphasize transparency if present"></textarea></label>
+          <label>Vector files (EPS/AI/SVG) <textarea id="setPromptVector" rows="3" maxlength="500" placeholder="e.g. Highlight scalability, flat design"></textarea></label>
+          <label>Video files (MP4/MOV) <textarea id="setPromptVideo" rows="3" maxlength="500" placeholder="e.g. Describe the action and camera movement"></textarea></label>
+        </section>
+        <section data-panel="eps" class="hidden">
+          <h3>EPS / Embed</h3>
+          <p class="hint" id="epsStatus">Ghostscript status checking&hellip;</p>
+          <p class="hint">EPS/AI previews and JPG/PNG copies need <strong>Ghostscript</strong> (free, installed separately). Illustrator .ai files work directly when saved with &ldquo;Create PDF Compatible File&rdquo; (the Illustrator default) &mdash; no need to convert to EPS. <a href="#" id="linkGhostscript">Download Ghostscript</a></p>
+          <label class="check"><input type="checkbox" id="setEpsJpg"> Create a JPG copy from EPS/AI (with metadata)</label>
+          <label>JPG Quality / Scale
+            <select id="setEpsJpgScale"><option value="0.5">0.5x</option><option value="1">1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
+          <label class="check"><input type="checkbox" id="setEpsPng"> Create a PNG copy from EPS/AI (with metadata)</label>
+          <label>PNG Quality / Scale
+            <select id="setEpsPngScale"><option value="0.5">0.5x</option><option value="1">1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
+          <h4>Embed Metadata</h4>
+          <label class="check"><input type="checkbox" id="setAutoEmbed"> Embed automatically after generation</label>
+          <label class="check"><input type="checkbox" id="setFiveStar"> Add 5-star rating to embedded copies</label>
+          <label class="check"><input type="checkbox" id="setEmbedBackup"> Back up originals to backup-originals before overwrite</label>
+          <p class="hint">By default metadata is embedded into copies and originals stay untouched. Only title, description and keywords go into files; <strong>categories stay in CSV only</strong>. EPS/AI copies also receive XMP metadata.</p>
+        </section>
+        <section data-panel="about" class="hidden">
+          <h3>About / Updates</h3>
+          <p class="hint">Microstock Meta <strong>v0.8.1</strong> &mdash; updates are delivered from GitHub Releases. Your settings, API key and history are kept during updates.</p>
+          <p><button id="btnCheckUpdates" class="btn primary">Check for Updates</button>
+          <button id="btnDownloadUpdate" class="btn hidden">Download update</button>
+          <button id="btnRestartUpdate" class="btn success hidden">Restart to update</button></p>
+          <p class="hint" id="updateStatus"></p>
+          <div class="progress-wrap hidden" id="updateProgressWrap"><div id="updateProgressBar"></div></div>
+        </section>
+        <section data-panel="appearance" class="hidden">
+          <h3>Appearance</h3>
+          <label class="check"><input type="checkbox" id="setDarkMode"> Dark Mode</label>
+          <label class="check"><input type="checkbox" id="setNotifications"> PC notification when a batch finishes</label>
+          <label class="check"><input type="checkbox" id="setCompletionSound"> Play a sound when a batch finishes</label>
+          <h4>Watch Folder</h4>
+          <label class="check"><input type="checkbox" id="setWatchEnabled"> Watch a folder &mdash; new files are added and generated automatically</label>
+          <p><button id="btnPickWatchFolder" class="btn small">Choose Watch Folder&hellip;</button>
+          <span class="hint" id="watchFolderLabel">No watch folder chosen.</span></p>
+          <p class="hint">Files already in the folder are not processed &mdash; only new files you drop in. Embedded copies, CSV and backup subfolders are ignored.</p>
+        </section>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span id="settingsMsg" class="hint"></span>
+      <button id="btnSaveSettings" class="btn success">Save Settings</button>
+    </div>
+  </div>
+</div>
+
+<div id="historyModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2>History</h2><button id="btnCloseHistory" class="btn ghost small">&#10005; Close</button></div>
+    <div id="historyList" class="hint">Loading&hellip;</div>
+  </div>
+</div>
+
+<div id="renameModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2>Rename Files</h2><button id="btnCloseRename" class="btn ghost small">&#10005; Close</button></div>
+    <p class="hint">Files are named from the title or description. Characters Windows does not allow (&lt; &gt; : &quot; / \ | ? *) are removed, long names are trimmed, and duplicates get a (1), (2) suffix. EPS/AI + JPG pairs keep the same name.</p>
+    <div class="form-col">
+      <label>Rename based on
+        <select id="renameBasis"><option value="title">Title</option><option value="description">Description</option></select></label>
+      <label>Files to rename
+        <select id="renameScope">
+          <option value="output">Rename only output files (embedded copies) &mdash; originals untouched</option>
+          <option value="original">Rename original and output files</option>
+        </select></label>
+      <label class="check"><input type="checkbox" id="renamePrefix"> Add a number prefix (01, 02, 03&hellip;)</label>
+      <p class="hint" id="renameHint"></p>
+    </div>
+    <div class="modal-foot"><span></span><button id="btnDoRename" class="btn success">Rename</button></div>
+  </div>
+</div>
+
+<div id="bulkModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2>Bulk Edit</h2><button id="btnCloseBulk" class="btn ghost small">&#10005; Close</button></div>
+    <p class="hint">Applies to selected files (Include in export). Empty fields are skipped.</p>
+    <div class="form-col">
+      <label>Find <input type="text" id="bulkFind" placeholder="e.g. red"></label>
+      <label>Replace with <input type="text" id="bulkReplace" placeholder="e.g. blue"></label>
+      <label>Add keyword to all <input type="text" id="bulkAddKw" placeholder="e.g. flat design"></label>
+      <label>Remove keyword from all <input type="text" id="bulkRemoveKw" placeholder="e.g. background"></label>
+    </div>
+    <div class="modal-foot"><span></span><button id="btnDoBulk" class="btn success">Apply</button></div>
+  </div>
+</div>
+
+<div id="helpModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2>Help</h2><button id="btnCloseHelp" class="btn ghost small">&#10005; Close</button></div>
+    <div class="help-body">
+      <p><strong>1.</strong> Add JPG / PNG / WebP / SVG / EPS / AI / MP4 / MOV files with Add Files, Add Folder, or drag &amp; drop. For MP4/MOV videos, the clip itself is sent to Gemini for metadata generation; Embed writes the metadata into a copy of the video file. An EPS or Illustrator AI file pairs automatically with a JPG of the same name; without one, Ghostscript renders the preview (see Settings &rarr; EPS / Embed for its status). AI files must be PDF-compatible (Illustrator default).</p>
+      <p><strong>2.</strong> Add your free Gemini API key in Settings (one key is enough) and set AI Parameters: title length (default Fixed 96), description (190), keyword count (50), periods, and more.</p>
+      <p><strong>3.</strong> Click Generate All. On each card you can edit the title, description and keywords, with word/character counts and Copy buttons. &#8635; regenerates one file; + fetches more keywords. Each card also shows a quality check (keyword count, title length, duplicates, banned words, main words in the first 10 keywords) and warns if two designs in the batch look near-identical.</p>
+      <p><strong>4.</strong> Embed Metadata writes the metadata into copies of your files (originals stay untouched) and creates a JPG copy for EPS/AI files. Categories are never embedded &mdash; they live in CSV files only.</p>
+      <p><strong>5.</strong> After editing, <strong>Save All Changes</strong> writes the new metadata back into the output files. <strong>Bulk Edit</strong> does find/replace and keyword add/remove across files; <strong>Cleanup</strong> removes duplicate and banned keywords and fixes spacing and periods; <strong>Rename Files</strong> names files from the title or description; <strong>View Result</strong> opens the output folder.</p>
+      <p><strong>6.</strong> Use Export CSV for marketplace CSV files. Freepik reads embedded metadata automatically. Tick the marketplaces you need in Settings &rarr; CSV Export, then Export — the CSV files go into a CSV subfolder of the output folder. For Shutterstock categories, upload CSV/shutterstock.csv on the Submit page after uploading your files.</p>
+      <p><strong>Failed files:</strong> if some files fail in a batch, the <strong>Regenerate Failed</strong> button beside Generate All retries only those files (the number in brackets is how many failed) &mdash; successful files are not regenerated. <strong>Show Failed Only</strong> filters the list to just the failed cards so you can check their errors first.</p>
+      <p><strong>Reverse Prompt:</strong> the Reverse Prompt button on a card (or Reverse Prompts for all selected) writes a 60&ndash;70 word Midjourney/Flux/Stable Diffusion prompt for that design, with a Copy button.</p>
+      <p><strong>Prefix/Suffix &amp; Colors:</strong> Settings &rarr; AI Parameters can force tags to the start/end of every keyword list and add up to 3 dominant-color keywords detected locally (palette dots show on each card). Seasonal presets (Ramadan, Eid, Christmas&hellip;) add seasonal focus to generation.</p>
+      <p><strong>Dreamstime AI:</strong> tick Dreamstime in Settings &rarr; CSV Export. AI-generated files get the Generative AI category and an AI disclosure in the description. Verify the CSV format in your Dreamstime account first; realistic AI faces and editorial AI are not accepted there.</p>
+      <p><strong>Watch Folder:</strong> enable it in Settings &rarr; Appearance and choose a folder; new files dropped there are added and generated automatically. Status shows in the bottom bar.</p>
+      <p><strong>Upload Pack:</strong> One-Click Upload Pack makes a ZIP per ticked marketplace with embedded copies + that site&rsquo;s CSV inside.</p>
+      <p><strong>Depositphotos:</strong> Depositphotos takes each vector as one ZIP containing the EPS/AI + JPG pair. After Embed Metadata, click <strong>Depositphotos ZIPs (EPS+JPG)</strong> — you get a Depositphotos folder with one ZIP per design plus depositphotos.csv, ready to upload. Verify the CSV format in your Depositphotos account first.</p>
+      <p><strong>Shortcuts:</strong> Ctrl+Enter Generate, Ctrl+S Save All Changes, Ctrl+O Add Files, Ctrl+E Embed.</p>
+      <p><strong>Auto Backup:</strong> your work is backed up automatically every 30 seconds, after each batch, and when the app closes. If a backup is found at startup, you can Restore it or Discard it. The backup never contains your API key.</p>
+      <p><strong>Rating:</strong> embedded copies carry a 5-star rating by default (visible in Windows Explorer). Turn it off in Settings &rarr; EPS / Embed.</p>
+      <p><strong>Account / Login (optional):</strong> login is <strong>off by default</strong> unless this version includes a built-in default account server. To require sign-in, open Settings &rarr; Account / Login, enter the <strong>Account Server URL</strong> given by your administrator (for example https://accounts.example.com) and Save Settings &mdash; the sign-in screen appears immediately and on every launch after that. Leaving the URL empty uses the built-in default server when the app has one; a URL entered here overrides that default. Sign in with your email and password; each PC is registered as one device, so if you see &ldquo;Device limit reached&rdquo;, ask the administrator to free a device or raise your limit. The bottom bar shows who is signed in, the account expiry (or &ldquo;No expiry&rdquo;) and a <strong>Logout</strong> button. Successful generations are counted to the account automatically.</p>
+      <p><strong>Sign Up:</strong> if you do not have an account yet, open the <strong>Sign Up</strong> tab on the sign-in screen, enter your name, email and a password, and click <strong>Create Account</strong>. If you see &ldquo;Account created, waiting for approval&rdquo;, the administrator must approve your account before you can sign in &mdash; trying earlier shows &ldquo;Your account is waiting for approval&rdquo;. Some servers approve new accounts automatically, in which case you are signed in right away. If sign-up says an account with your email already exists, use the <strong>Login</strong> tab instead.</p>
+      <p><strong>Offline use:</strong> if the account server cannot be reached at launch (no internet, server down), a PC that was signed in keeps working for up to <strong>3 days</strong> from the last successful check, unless the account itself has expired. After 3 days offline you must connect and sign in again. Wrong password, disabled account, expired account and device-limit messages are shown on the sign-in screen &mdash; contact your administrator for anything except a wrong password. To turn login off again (when there is no built-in default server), clear the Account Server URL in Settings &rarr; Account / Login and save (administrator recovery if you are locked out: close the app, open <em>settings.json</em> in the app data folder, set <em>accountServerUrl</em> to an empty value, then reopen the app).</p>
+      <p><strong>What&rsquo;s New:</strong> <button id="btnWhatsNewHelp" class="btn small">See what improved</button></p>
+      <p><strong>Updates:</strong> Microstock Meta checks for updates automatically and can update itself from Settings &rarr; About / Updates. <button id="btnCheckUpdatesHelp" class="btn small">Check for Updates</button></p>
+      <p class="hint" id="updateStatusHelp"></p>
+    </div>
+  </div>
+</div>
+
+<div id="whatsNewModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2 id="whatsNewTitle">What&rsquo;s New</h2><button id="btnCloseWhatsNew" class="btn ghost small">&#10005; Close</button></div>
+    <div id="whatsNewBody" class="help-body"></div>
+    <div class="modal-foot"><span></span><button id="btnOkWhatsNew" class="btn success">Got it</button></div>
+  </div>
+</div>
+
+<div id="batchDoneModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2>Batch Complete</h2><button id="btnCloseBatchDone" class="btn ghost small">&#10005; Close</button></div>
+    <div id="batchDoneBody" class="help-body"></div>
+    <div class="modal-foot"><span></span><button id="btnOkBatchDone" class="btn success">OK</button></div>
+  </div>
+</div>
+
+<div id="updateModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2 id="updateModalTitle">New version available</h2><button id="btnCloseUpdateModal" class="btn ghost small">&#10005; Close</button></div>
+    <div class="help-body">
+      <p id="updateModalIntro"></p>
+      <ul id="updateModalBenefits"></ul>
+      <p class="hint" id="updateModalStatus"></p>
+    </div>
+    <div class="modal-foot">
+      <button id="btnUpdateLater" class="btn ghost">Later</button>
+      <button id="btnUpdateModalDownload" class="btn success">Download update</button>
+    </div>
+  </div>
+</div>
+
+<footer id="bottomBar" class="bottom-bar">
+  <span class="bottom-left"><span id="bottomDot" class="bottom-dot"></span><span id="bottomStatus">Status: checking&hellip;</span><span id="watchStatus" class="watch-status"></span></span>
+  <span class="bottom-right"><span id="bottomAccount" class="bottom-account hidden"></span>
+  <button id="btnLogout" class="btn small ghost hidden">Logout</button>
+  <span class="bottom-version">Version: v0.8.1</span>
+  <button id="btnUpgrade" class="btn small primary">&#128081; Upgrade</button></span>
+</footer>
+
+<div id="loginOverlay" class="login-overlay hidden">
+  <div class="login-card">
+    <img class="login-logo" src="../assets/icon.png" alt="Microstock Meta">
+    <h2>Sign in to Microstock Meta</h2>
+    <p class="hint login-server">Account server: <span id="loginServer"></span></p>
+    <div class="auth-tabs" role="tablist">
+      <button id="tabLogin" class="auth-tab active" role="tab" aria-selected="true">Login</button>
+      <button id="tabSignup" class="auth-tab" role="tab" aria-selected="false">Sign Up</button>
+    </div>
+    <p id="loginSuccess" class="login-success hidden" role="status"></p>
+    <p id="loginError" class="login-error hidden" role="alert"></p>
+    <div id="loginForm" class="form-col login-form">
+      <label>Email <input type="text" id="loginEmail" placeholder="you@example.com" autocomplete="username" spellcheck="false"></label>
+      <label>Password <input type="password" id="loginPassword" placeholder="Your password" autocomplete="current-password"></label>
+      <button id="btnLogin" class="btn primary login-btn">Sign In</button>
+      <p class="hint login-hint">Sign in with your account email and password. New here? Create an account from the Sign Up tab. This PC will count as one device on your account.</p>
+    </div>
+    <div id="signupForm" class="form-col login-form hidden">
+      <label>Name <input type="text" id="signupName" placeholder="Your full name" autocomplete="name" spellcheck="false"></label>
+      <label>Email <input type="text" id="signupEmail" placeholder="you@example.com" autocomplete="email" spellcheck="false"></label>
+      <label>Password <input type="password" id="signupPassword" placeholder="Choose a password" autocomplete="new-password"></label>
+      <label>Confirm password <input type="password" id="signupPasswordConfirm" placeholder="Type the password again" autocomplete="new-password"></label>
+      <button id="btnSignup" class="btn primary login-btn">Create Account</button>
+      <p class="hint login-hint">After sign-up your account may need administrator approval before you can sign in. This PC will count as one device on your account.</p>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="../lib/core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
