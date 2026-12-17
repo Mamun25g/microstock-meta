@@ -1,7 +1,7 @@
 {
   "author": "Mamun",
   "build": {
-    "appId": "com.mamun.microstockmeta",
+    "appId": "com.mamun.microstockmeta.by.mamun",
     "asar": true,
     "directories": {
       "output": "dist"
@@ -36,9 +36,9 @@
       "!node_modules/**/*.md",
       "!node_modules/exiftool-vendored.pl/**"
     ],
-    "productName": "Microstock Meta",
+    "productName": "Microstock Meta by Mamun",
     "win": {
-      "artifactName": "MicrostockMeta-${version}-win-x64.${ext}",
+      "artifactName": "Microstock-Meta-by-Mamun-${version}-win-x64.${ext}",
       "target": [
         "nsis",
         "zip"
@@ -58,13 +58,13 @@
       }
     ],
     "nsis": {
-      "artifactName": "MicrostockMeta-Setup-${version}.${ext}",
+      "artifactName": "Microstock-Meta-by-Mamun-Setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Microstock Meta",
+      "shortcutName": "Microstock Meta by Mamun",
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
