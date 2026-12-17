@@ -37,3 +37,8 @@ test('portable backup rejects unsupported versions', () => {
 test('portable backup requires a strong password', () => {
   assert.throws(() => backup.encrypt(payload, 'short'), /at least 10/);
 });
+
+test('portable backup rejects oversized input before parsing', () => {
+  const oversized = Buffer.alloc(backup.MAX_BACKUP_BYTES + 1);
+  assert.throws(() => backup.decrypt(oversized, 'correct horse battery'), /supported size limit/);
+});
