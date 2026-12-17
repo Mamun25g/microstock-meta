@@ -25,6 +25,10 @@ const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.svg', '.eps', '.ai', '.t
 const VIDEO_EXTS = ['.mp4', '.mov'];
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.eps': 'image/jpeg', '.ai': 'image/jpeg', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.mp4': 'video/mp4', '.mov': 'video/quicktime' };
 
+// Keep the Mamun edition's data separate from Muse AI's installation.
+app.setName('Microstock Meta by Mamun');
+app.setPath('userData', path.join(app.getPath('appData'), 'Microstock Meta by Mamun'));
+
 let win = null;
 
 function settingsPath() { return path.join(app.getPath('userData'), 'settings.json'); }
@@ -158,7 +162,7 @@ function scanFolder(dir, out, depth) {
 function createWindow() {
   win = new BrowserWindow({
     width: 1380, height: 900, minWidth: 980, minHeight: 640,
-    title: 'Microstock Meta',
+    title: 'Microstock Meta by Mamun',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     backgroundColor: '#0f1420',
     webPreferences: {
