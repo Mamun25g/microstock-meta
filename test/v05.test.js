@@ -25,8 +25,8 @@ test('NSIS installer is per-user assisted with desktop shortcut; zip kept', () =
   assert.strictEqual(pkg.build.nsis.deleteAppDataOnUninstall, false);
 });
 
-test('appId/productName unchanged so settings, API key and history persist', () => {
-  assert.strictEqual(pkg.build.appId, 'com.mamun.microstockmeta');
+test('Mamun edition uses its own appId for isolated settings, API keys and history', () => {
+  assert.strictEqual(pkg.build.appId, 'com.mamun.microstockmeta.by.mamun');
   assert.strictEqual(pkg.build.productName, 'Microstock Meta');
 });
 
