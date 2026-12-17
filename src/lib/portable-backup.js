@@ -31,6 +31,9 @@ function encrypt(payload, password) {
   return Buffer.from(JSON.stringify(envelope, null, 2), 'utf8');
 }
 function decrypt(buffer, password) {
+  // Reject oversized input before JSON parsing or expensive key derivation.
+  if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer || '');
+  if (buffer.length > MAX_BACKUP_BYTES) throw new Error('Backup file exceeds the supported size limit.');
   if (typeof password !== 'string' || password.length < 10) throw new Error('Enter the backup password (at least 10 characters).');
   let env;
   try { env = JSON.parse(Buffer.from(buffer).toString('utf8')); }
@@ -77,4 +80,4 @@ function writeEncrypted(filePath, payload, password) {
     throw e;
   }
 }
-module.exports = { APP, VERSION, encrypt, decrypt, writeEncrypted };
+module.exports = { APP, VERSION, encrypt, decrypt, writeEncrypted, MAX_BACKUP_BYTES };
