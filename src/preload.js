@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('api', {
   removeApiKey: id => ipcRenderer.invoke('api-keys:remove', id),
   testApiKey: id => ipcRenderer.invoke('api-keys:test', id),
   getApiKeys: () => ipcRenderer.invoke('api-keys:status'),
+  exportPortableBackup: password => ipcRenderer.invoke('portable-backup:export', password),
+  importPortableBackup: password => ipcRenderer.invoke('portable-backup:import', password),
   pickFiles: () => ipcRenderer.invoke('files:pick'),
   pickFolder: () => ipcRenderer.invoke('files:pickFolder'),
   readFile: p => ipcRenderer.invoke('files:read', p),
