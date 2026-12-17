@@ -59,6 +59,6 @@ test('UI has Check for Updates in Settings and Help, restart prompt, English onl
   assert.ok(html.includes('v' + pkg.version));
   assert.ok(!/[\u0980-\u09FF]/.test(html));
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
-  assert.ok(main.includes('Mamun-edition updates'), 'Automatic updates will be enabled when the separate Microstock Meta by Mamun release channel is published');
+  assert.match(main, /function updateSupport\(\)[\s\S]*?return \{ supported: false, reason: 'Automatic updates will be enabled when the separate Microstock Meta by Mamun release channel is published\.' \};/, 'Mamun edition must not consume Muse AI releases before its own release feed exists');
   assert.ok(!/[\u0980-\u09FF]/.test(main));
 });
