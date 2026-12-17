@@ -6,6 +6,8 @@ const fs = require('fs');
 
 const APP = 'microstock-meta-mamun-backup';
 const VERSION = 1;
+// Bound the encrypted envelope before JSON parsing and scrypt work.
+const MAX_BACKUP_BYTES = 14 * 1024 * 1024;
 const N = 32768, r = 8, p = 1, KEY_BYTES = 32;
 
 function derive(password, salt) {
