@@ -211,7 +211,12 @@ ipcMain.handle('portable-backup:import', async (_e, password) => {
   const result = await dialog.showOpenDialog(win, { title: 'Import encrypted Microstock Meta backup',
     properties: ['openFile'], filters: [{ name: 'Encrypted Microstock Meta Backup', extensions: ['mmbak'] }] });
   if (result.canceled || !result.filePaths.length) return { restored: false };
-  const bytes = fs.readFileSync(result.filePaths[0]);
+  const backupPath = result.filePaths[0];
+  const stat = fs.statSync(backupPath);
+  if (!stat.isFile() || stat.size > portableBackup.MAX_BACKUP_BYTES) {
+    throw new Error('Backup file exceeds the supported size limit or is not a regular file. Existing data was not changed.');
+  }
+  const bytes = fs.readFileSync(backupPath);
   const payload = portableBackup.decrypt(bytes, password);
   if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable. Restore was cancelled; existing data was not changed.');
   const raw = loadSettingsRaw();
