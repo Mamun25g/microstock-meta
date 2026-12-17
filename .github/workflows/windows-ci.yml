@@ -26,7 +26,7 @@ jobs:
       - name: Run tests
         run: npm test
       - name: Build Windows installer
-        run: npm run pack:win
+        run: npm run pack:win -- --publish never
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
