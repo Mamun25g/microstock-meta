@@ -11,6 +11,7 @@ const csvLib = require('./lib/csv');
 const updaterLib = require('./lib/updater');
 const previewLib = require('./lib/preview');
 const backupLib = require('./lib/backup');
+const portableBackup = require('./lib/portable-backup');
 const { pathToFileURL } = require('url');
 const crypto = require('crypto');
 const storage = require('./lib/storage');
@@ -187,6 +188,34 @@ ipcMain.handle('api-keys:add', (_e, entries) => addApiKeys(entries));
 ipcMain.handle('api-keys:remove', (_e, id) => removeApiKey(id));
 ipcMain.handle('api-keys:test', (_e, id) => testApiKey(id));
 ipcMain.handle('api-keys:status', () => publicSettings().apiKeys);
+ipcMain.handle('portable-backup:export', async (_e, password) => {
+  if (typeof password !== 'string' || password.length < 10) throw new Error('Backup password must be at least 10 characters.');
+  const raw = loadSettingsRaw();
+  const keys = decryptApiKeys(raw);
+  const payload = { app: portableBackup.APP, version: portableBackup.VERSION,
+    exportedAt: new Date().toISOString(), settings: core.sanitizeSettings(raw.settings),
+    apiKeys: keys.map(k => ({ id: k.id, name: k.name, project: k.project, key: k.key, enabled: k.enabled !== false })) };
+  const result = await dialog.showSaveDialog(win, { title: 'Export encrypted Microstock Meta backup',
+    defaultPath: 'Microstock-Meta-by-Mamun-backup.mmbak',
+    filters: [{ name: 'Encrypted Microstock Meta Backup', extensions: ['mmbak'] }] });
+  if (result.canceled || !result.filePath) return { saved: false };
+  portableBackup.writeEncrypted(result.filePath, payload, password);
+  return { saved: true, path: result.filePath, keyCount: keys.length };
+});
+ipcMain.handle('portable-backup:import', async (_e, password) => {
+  if (typeof password !== 'string' || password.length < 10) throw new Error('Backup password must be at least 10 characters.');
+  const result = await dialog.showOpenDialog(win, { title: 'Import encrypted Microstock Meta backup',
+    properties: ['openFile'], filters: [{ name: 'Encrypted Microstock Meta Backup', extensions: ['mmbak'] }] });
+  if (result.canceled || !result.filePaths.length) return { restored: false };
+  const bytes = fs.readFileSync(result.filePaths[0]);
+  const payload = portableBackup.decrypt(bytes, password);
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable. Restore was cancelled; existing data was not changed.');
+  const raw = loadSettingsRaw();
+  const settings = core.sanitizeSettings(payload.settings);
+  const updated = Object.assign({}, raw, { settings });
+  persistApiKeys(payload.apiKeys, updated);
+  return { restored: true, keyCount: payload.apiKeys.length };
+});
 
 ipcMain.handle('files:pick', async () => {
   const r = await dialog.showOpenDialog(win, {
