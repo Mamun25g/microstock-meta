@@ -937,6 +937,29 @@ function bind() {
   };
   $('btnClearKey').onclick = async () => { if (!confirm('Remove ALL saved Gemini API keys?')) return; await saveSettings({ clearApiKey: true }); await refreshApiKeys(); toast('All Gemini keys removed'); };
   $('btnImportKeys').onclick = importApiKeys;
+  $('btnExportPortableBackup').onclick = async () => {
+    const password = window.prompt('Set a backup password (at least 10 characters). Keep it safe; it cannot be recovered.');
+    if (password === null) return;
+    const confirmPassword = window.prompt('Enter the backup password again to confirm.');
+    if (confirmPassword === null) return;
+    if (password !== confirmPassword) { toast('Passwords do not match. No backup was created.'); return; }
+    try {
+      const result = await window.api.exportPortableBackup(password);
+      if (result.saved) toast('Encrypted backup exported. API keys included: ' + result.keyCount, 7000);
+    } catch (e) { toast('Backup export failed: ' + cleanErr(e.message), 8000); }
+  };
+  $('btnImportPortableBackup').onclick = async () => {
+    if (!confirm('Restore will replace the current settings and Gemini API key list. Continue?')) return;
+    const password = window.prompt('Enter the password for this encrypted backup.');
+    if (password === null) return;
+    try {
+      const result = await window.api.importPortableBackup(password);
+      if (result.restored) {
+        toast('Backup restored. API keys: ' + result.keyCount + '. Reloading settings…', 5000);
+        setTimeout(() => window.location.reload(), 900);
+      }
+    } catch (e) { toast('Backup restore failed: ' + cleanErr(e.message), 9000); }
+  };
   $('linkAiStudio').onclick = e => { e.preventDefault(); window.api.openExternal('https://aistudio.google.com/apikey'); };
 
   const dz = $('dropZone');
