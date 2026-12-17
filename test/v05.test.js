@@ -59,6 +59,6 @@ test('UI has Check for Updates in Settings and Help, restart prompt, English onl
   assert.ok(html.includes('v' + pkg.version));
   assert.ok(!/[\u0980-\u09FF]/.test(html));
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
-  assert.ok(main.includes('Mamun-edition updates'), 'Mamun edition keeps updates disabled until its own release feed exists');
+  assert.ok(main.includes('Mamun-edition updates'), 'Automatic updates will be enabled when the separate Microstock Meta by Mamun release channel is published');
   assert.ok(!/[\u0980-\u09FF]/.test(main));
 });
