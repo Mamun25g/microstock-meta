@@ -26,7 +26,14 @@ jobs:
         run: npm ci
       - name: Apply compatible security fixes on remediation branch only
         if: github.ref == 'refs/heads/mamun/dependency-security-remediation'
-        run: npm audit fix --package-lock-only
+        shell: pwsh
+        run: |
+          npm audit fix
+          $fixExitCode = $LASTEXITCODE
+          if ($fixExitCode -ne 0) {
+            Write-Host "Some advisories remain or require manual review; preserving compatible updates and continuing."
+          }
+          exit 0
       - name: Reinstall dependencies after remediation
         if: github.ref == 'refs/heads/mamun/dependency-security-remediation'
         run: npm ci
