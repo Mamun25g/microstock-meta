@@ -1,0 +1,36 @@
+name: Windows CI
+
+on:
+  push:
+    branches:
+      - mamun/multi-key-edition
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+      - name: Build Windows installer
+        run: npm run pack:win
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Microstock-Meta-by-Mamun-Windows
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
