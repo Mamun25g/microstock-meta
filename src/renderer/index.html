@@ -157,6 +157,15 @@ My second key|AIza..."></textarea></label>
           <label>Parallel requests (1&ndash;10) <input type="number" id="setConcurrency" min="1" max="10" step="1"></label>
           <label>Requests per minute <input type="number" id="setRpm" min="1" max="1000" step="1">
             <span class="hint">Free Flash-Lite is about 15/min (default 15). Raise this on a paid tier.</span></label>
+          <div class="backup-tools">
+            <h4>Encrypted Backup &amp; Restore</h4>
+            <p class="hint">Export your settings and Gemini API keys in a password-encrypted backup. Keep the password safe; it cannot be recovered.</p>
+            <div class="row">
+              <button id="btnExportPortableBackup" class="btn small">Export Encrypted Backup</button>
+              <button id="btnImportPortableBackup" class="btn small">Restore from Backup</button>
+            </div>
+            <p class="hint">Use a strong password of at least 10 characters. The backup can be restored on another Windows computer; API keys are re-encrypted for that computer.</p>
+          </div>
         </section>
         <section data-panel="csv" class="hidden">
           <h3>CSV Export Settings</h3>
