@@ -30,7 +30,7 @@ function updateSupport({ isPackaged, platform, isPortable }) {
   if (!isPackaged) return { supported: false, reason: 'Updates are available in the installed version of Microstock Meta.' };
   if (platform !== 'win32') return { supported: false, reason: 'Auto-update is available on Windows only.' };
   if (isPortable) return { supported: false, reason: 'This is the portable version. Install Microstock Meta with the Setup file to get auto-updates.' };
-  return { supported: true, reason: '' };
+  return { supported: false, reason: 'Automatic updates will be enabled when the separate Microstock Meta by Mamun release channel is published.' };
 }
 
 function formatBytes(n) {
