@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - mamun/multi-key-edition
+      - mamun/dependency-security-remediation
   workflow_dispatch:
 
 permissions:
@@ -22,6 +23,12 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install dependencies
+        run: npm ci
+      - name: Apply compatible security fixes on remediation branch only
+        if: github.ref == 'refs/heads/mamun/dependency-security-remediation'
+        run: npm audit fix --package-lock-only
+      - name: Reinstall dependencies after remediation
+        if: github.ref == 'refs/heads/mamun/dependency-security-remediation'
         run: npm ci
       - name: Dependency security audit
         shell: pwsh
