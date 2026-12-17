@@ -23,6 +23,21 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Dependency security audit
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          npm audit --json > npm-audit.json
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "npm audit reported advisories; inspect the uploaded JSON report."
+          }
+      - name: Upload dependency audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Microstock-Meta-by-Mamun-NPM-Audit
+          path: npm-audit.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Run tests
         run: npm test
       - name: Build Windows installer
