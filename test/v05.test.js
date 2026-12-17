@@ -27,7 +27,7 @@ test('NSIS installer is per-user assisted with desktop shortcut; zip kept', () =
 
 test('Mamun edition uses its own appId for isolated settings, API keys and history', () => {
   assert.strictEqual(pkg.build.appId, 'com.mamun.microstockmeta.by.mamun');
-  assert.strictEqual(pkg.build.productName, 'Microstock Meta');
+  assert.strictEqual(pkg.build.productName, 'Microstock Meta by Mamun');
 });
 
 test('electron-updater is a runtime dependency and packaged', () => {
@@ -44,7 +44,8 @@ test('friendly update errors: 404, offline, checksum, generic — no stack trace
 });
 
 test('update support guard: installed Windows only, portable explained', () => {
-  assert.strictEqual(updater.updateSupport({ isPackaged: true, platform: 'win32' }).supported, true);
+  assert.strictEqual(updater.updateSupport({ isPackaged: true, platform: 'win32' }).supported, false);
+  assert.match(updater.updateSupport({ isPackaged: true, platform: 'win32' }).reason, /separate Microstock Meta by Mamun release channel/);
   assert.strictEqual(updater.updateSupport({ isPackaged: false, platform: 'win32' }).supported, false);
   assert.match(updater.updateSupport({ isPackaged: true, platform: 'win32', isPortable: true }).reason, /portable/);
   assert.strictEqual(updater.updateSupport({ isPackaged: true, platform: 'linux' }).supported, false);
@@ -58,6 +59,6 @@ test('UI has Check for Updates in Settings and Help, restart prompt, English onl
   assert.ok(html.includes('v' + pkg.version));
   assert.ok(!/[\u0980-\u09FF]/.test(html));
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
-  assert.ok(main.includes("checkForUpdates(true)"), 'silent startup check');
+  assert.ok(main.includes('Mamun-edition updates'), 'Mamun edition keeps updates disabled until its own release feed exists');
   assert.ok(!/[\u0980-\u09FF]/.test(main));
 });
