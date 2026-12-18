@@ -57,8 +57,8 @@ async function main() {
     );
     console.log(
       mailer
-        ? 'Email: signup notifications ON (admin gets one-click approve/reject links).'
-        : 'Email: SMTP not configured — signup notifications OFF (approve from admin panel).'
+        ? `Email: signup notifications ON via ${mailer.provider} (admin gets one-click approve/reject links).`
+        : 'Email: not configured (set RESEND_API_KEY) — signup notifications OFF (approve from admin panel).'
     );
     console.log(`Admin panel: http://localhost:${port}/`);
   });

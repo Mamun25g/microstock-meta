@@ -170,36 +170,44 @@ Email থেকেই এক ক্লিকে Approve করা যাবে, 
 লিংকগুলো **৭ দিন** পর্যন্ত কাজ করে; মেয়াদ শেষ হলে Admin Panel-এর
 Pending Approvals থেকে Approve করুন।
 
-### Gmail App Password বানানো (একবারই করতে হবে)
+> ⚠️ **Render ফ্রি প্ল্যানে Gmail SMTP কাজ করে না** — Render ফ্রি
+> সার্ভার থেকে SMTP পোর্ট আটকে দেয়, তাই Gmail App Password দিয়ে
+> Email পাঠালে Connection Timeout হয়। এজন্য **Resend** ব্যবহার করুন —
+> এটা HTTPS দিয়ে Email পাঠায়, আটকায় না। ফ্রি প্ল্যানেই চলবে
+> (মাসে ৩,০০০ Email পর্যন্ত ফ্রি)।
 
-> ⚠️ নিজের আসল Gmail পাসওয়ার্ড কখনোই বসাবেন না। Gmail-এর জন্য
-> আলাদা **App Password** লাগে।
+### Resend-এ ফ্রি Account + API Key বানানো (একবারই করতে হবে)
 
-1. যে Gmail দিয়ে Email পাঠাতে/পেতে চান, সেই অ্যাকাউন্টে লগইন করুন।
-2. **2-Step Verification** চালু করুন (আগে থেকে চালু থাকলে এই ধাপ বাদ):
-   https://myaccount.google.com/security → **2-Step Verification** → চালু করুন।
-3. App Password বানান: https://myaccount.google.com/apppasswords
-   - নাম দিন যেমন `Microstock Meta` → **Create** ক্লিক করুন।
-   - ১৬ অক্ষরের একটা পাসওয়ার্ড দেখাবে (মাঝে মাঝে ফাঁকসহ) — কপি করে রাখুন।
-     এটা আর পরে দেখা যাবে না; হারালে নতুন করে বানাতে হবে।
+1. https://resend.com -এ যান → **Sign Up**।
+   - ⚠️ **যে Email-টা `ADMIN_EMAIL` হিসেবে দিয়েছেন, ঠিক সেই Email
+     দিয়েই** Account খুলুন। কারণ Resend-এর ফ্রি টেস্ট প্রেরক
+     (`onboarding@resend.dev`) শুধু নিজের Account-এর Email-এই পাঠাতে
+     পারে — আমাদের Email তো শুধু আপনার কাছেই আসবে, তাই এটাই যথেষ্ট।
+2. Email-এ আসা Verification লিংকে ক্লিক করে Account নিশ্চিত করুন।
+3. বাম পাশের মেনু থেকে **API Keys** → **Create API Key** ক্লিক করুন।
+   - নাম দিন যেমন `Microstock Meta` → **Add** / **Create**।
+   - `re_` দিয়ে শুরু হওয়া Key-টা কপি করে রাখুন। এটা আর পরে পুরোটা
+     দেখা যাবে না; হারালে নতুন করে বানাতে হবে।
 
-### Render-এ Email-এর Environment Variables বসানো
+### Render-এ Resend-এর Environment Variable বসানো
 
-Render সার্ভিসের **Environment** ট্যাবে আরও এইগুলো যোগ করুন:
+Render সার্ভিসের **Environment** ট্যাবে শুধু এই একটা যোগ করুন:
 
-| Key           | Value |
-|---------------|-------|
-| `SMTP_HOST`   | `smtp.gmail.com` |
-| `SMTP_PORT`   | `587` |
-| `SMTP_USER`   | আপনার Gmail ঠিকানা, যেমন `you@gmail.com` |
-| `SMTP_PASS`   | উপরে বানানো **১৬ অক্ষরের App Password** (ফাঁক ছাড়া বসালেও চলবে) |
-| `MAIL_FROM`   | (ঐচ্ছিক) Email-এ প্রেরক হিসেবে যা দেখাবে, যেমন `Microstock Meta <you@gmail.com>` |
+| Key              | Value |
+|------------------|-------|
+| `RESEND_API_KEY` | উপরে কপি করা `re_...` Key-টা |
+| `MAIL_FROM`      | (ঐচ্ছিক) না বসালেই চলবে — ডিফল্ট `Microstock Meta <onboarding@resend.dev>`। নিজের ডোমেইন Resend-এ Verify করলেই কেবল এটা বদলাবেন। |
 | `PUBLIC_BASE_URL` | (ঐচ্ছিক) আপনার সার্ভারের ঠিকানা, যেমন `https://microstock-meta-server.onrender.com` — Approve লিংকে এই ঠিকানাই ব্যবহার হবে। না বসালেও চলবে, সার্ভার নিজে বুঝে নেবে। |
+
+আগে Gmail SMTP-এর জন্য `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` /
+`SMTP_PASS` বসিয়ে থাকলে সেগুলো রেখে দিলেও সমস্যা নেই —
+`RESEND_API_KEY` থাকলে সার্ভার Resend-ই ব্যবহার করবে, SMTP ব্যবহার
+করবে না। চাইলে ওগুলো মুছেও ফেলতে পারেন।
 
 Save করলেই সার্ভার রিস্টার্ট হবে। Logs-এ এই লাইন দেখালে Email চালু:
 
 ```
-Email: signup notifications ON (admin gets one-click approve/reject links).
+Email: signup notifications ON via resend (admin gets one-click approve/reject links).
 ```
 
 তারপর টেস্ট করুন: অ্যাপ থেকে অন্য একটা ইমেইল দিয়ে সাইনআপ করুন —
@@ -209,8 +217,10 @@ Email: signup notifications ON (admin gets one-click approve/reject links).
 
 > Email না বসালেও সব আগের মতোই চলবে — শুধু নোটিফিকেশন আসবে না,
 > Admin Panel থেকে Approve করতে হবে। Email পাঠাতে ব্যর্থ হলেও
-> (ভুল App Password ইত্যাদি) সাইনআপ আটকাবে না; Logs-এ
+> সাইনআপ আটকাবে না; Logs-এ
 > `[mail] Failed to send signup notification: ...` লাইন দেখা যাবে।
+> Resend-এর Error এলে সবচেয়ে সাধারণ কারণ: Resend Account-এর Email
+> আর `ADMIN_EMAIL` আলাদা — দুটো একই হতে হবে।
 
 ## ধাপ ৮: Microstock Meta অ্যাপে Server URL বসানো
 

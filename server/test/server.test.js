@@ -1040,3 +1040,77 @@ test('createMailer returns null without SMTP env and builds links with a transpo
   assert.equal(sent[0].html.includes('<b>Student</b>'), false);
   assert.match(sent[0].html, /&lt;b&gt;/);
 });
+
+test('createMailer uses Resend HTTPS API when RESEND_API_KEY is set', async () => {
+  const { createMailer } = require('../src/mailer');
+  const calls = [];
+  const fakeFetch = async (url, opts) => {
+    calls.push({ url, opts });
+    return { ok: true, status: 200, json: async () => ({ id: 'email_123' }) };
+  };
+  // Resend wins even when SMTP vars are also present (Render free blocks SMTP).
+  const mailer = createMailer(
+    {
+      RESEND_API_KEY: 're_test_key',
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_USER: 'boss@gmail.com',
+      SMTP_PASS: 'app-password',
+    },
+    undefined,
+    fakeFetch
+  );
+  assert.ok(mailer);
+  assert.equal(mailer.provider, 'resend');
+  await mailer.sendSignupNotification({
+    to: 'boss@gmail.com',
+    name: 'A <b>Student</b>',
+    email: 'a@test.local',
+    approveUrl: 'https://example.com/admin/approve-link?token=x',
+    rejectUrl: 'https://example.com/admin/reject-link?token=y',
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.resend.com/emails');
+  assert.equal(calls[0].opts.method, 'POST');
+  assert.equal(calls[0].opts.headers.Authorization, 'Bearer re_test_key');
+  const body = JSON.parse(calls[0].opts.body);
+  assert.equal(body.from, 'Microstock Meta <onboarding@resend.dev>');
+  assert.deepEqual(body.to, ['boss@gmail.com']);
+  assert.match(body.subject, /new signup/);
+  assert.match(body.text, /approve-link\?token=x/);
+  assert.match(body.html, /Approve student/);
+  assert.equal(body.html.includes('<b>Student</b>'), false);
+  assert.match(body.html, /&lt;b&gt;/);
+});
+
+test('Resend mailer honours MAIL_FROM and throws on API error', async () => {
+  const { createMailer } = require('../src/mailer');
+  const calls = [];
+  const okFetch = async (url, opts) => {
+    calls.push({ url, opts });
+    return { ok: true, status: 200, json: async () => ({ id: 'email_124' }) };
+  };
+  const mailer = createMailer(
+    { RESEND_API_KEY: 're_test_key', MAIL_FROM: 'Microstock Meta <noreply@example.com>' },
+    undefined,
+    okFetch
+  );
+  await mailer.sendSignupNotification({
+    to: 'boss@gmail.com', name: 'Stu', email: 's@test.local',
+    approveUrl: 'https://example.com/a', rejectUrl: 'https://example.com/r',
+  });
+  assert.equal(JSON.parse(calls[0].opts.body).from, 'Microstock Meta <noreply@example.com>');
+
+  const failFetch = async () => ({
+    ok: false,
+    status: 403,
+    json: async () => ({ message: 'You can only send testing emails to your own email address' }),
+  });
+  const badMailer = createMailer({ RESEND_API_KEY: 're_bad' }, undefined, failFetch);
+  await assert.rejects(
+    badMailer.sendSignupNotification({
+      to: 'boss@gmail.com', name: 'Stu', email: 's@test.local',
+      approveUrl: 'https://example.com/a', rejectUrl: 'https://example.com/r',
+    }),
+    /Resend API error 403/
+  );
+});
