@@ -167,14 +167,14 @@
           <p class="hint">Leave empty to disable account login. Use your deployed server base URL (without /auth/login).</p>
           <h3>Gemini API</h3>
           <h4>Multi-Key Manager <span class="hint" id="keyState"></span></h4>
-          <p class="hint">Add as many Gemini API keys as you need. Keys are encrypted with Windows secure storage (DPAPI) and never shown in full. One key is assigned to one active request at a time; 429 responses trigger key cooldown and rotation. Google quota is still enforced per project.</p>
+          <p class="hint">Add as many Gemini API keys as you need. Keys are encrypted with Windows secure storage (DPAPI) and never shown in full. Choose balanced rotation or conservative fallback. Keys are encrypted locally. A 429 pauses the affected Google Cloud project; keys from the same project share quota and do not multiply it.</p>
           <label>Paste one API key per line (format: API key, Key name|API key, or Project|Key name|API key)
             <textarea id="bulkApiKeys" rows="4" placeholder="AIza...
 My second key|AIza..."></textarea></label>
           <div class="row"><button id="btnImportKeys" class="btn primary small">Import API Keys</button><button id="btnClearKey" class="btn small ghost danger">Remove all keys</button><span class="hint" id="apiKeyMessage"></span></div>
           <div id="apiKeyList" class="api-key-list"><span class="hint">Loading keys&hellip;</span></div>
           <p class="hint">Create keys in <a href="#" id="linkAiStudio">Google AI Studio</a>. Use the same Project label for keys from the same Google Cloud project so a 429 cooldown applies to that whole project group. Different labels should represent genuinely different projects. More keys in one project do not increase that project quota. Do not share personal API keys with students; each user should add their own keys.</p>
-          <label>Gemini Model <input type="text" id="setGeminiModel"></label>
+          <label>API key usage mode <select id="setApiKeyMode"><option value="balanced">Balanced — share requests across available keys</option><option value="fallback">Fallback — use one key/project at a time, switch after a limit</option></select><span class="hint">Balanced can use multiple independent projects in parallel. Fallback is slower and more conservative.</span></label>\n          <label class="check"><input type="checkbox" id="setFreeTierSafeMode" checked> Free-tier safety cap (maximum 10 requests/minute)</label>\n          <p class="hint">Keep this on for free-tier projects. It limits request starts across the whole app; it cannot guarantee quota availability because Google limits can change by model, project, and account.</p>\n          <label>Gemini Model <input type="text" id="setGeminiModel"></label>
           <label>Parallel requests (1&ndash;10) <input type="number" id="setConcurrency" min="1" max="10" step="1"></label>
           <label>Requests per minute <input type="number" id="setRpm" min="1" max="1000" step="1">
             <span class="hint">Free Flash-Lite is about 15/min (default 15). Raise this on a paid tier.</span></label>
