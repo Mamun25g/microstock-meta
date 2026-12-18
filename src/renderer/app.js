@@ -85,6 +85,8 @@ async function loadSettings() {
   $('setGeminiModel').value = state.settings.geminiModel;
   $('setConcurrency').value = MetaCore.clampConcurrency(state.settings.concurrency);
   $('setRpm').value = MetaCore.clampRequestsPerMinute(state.settings.requestsPerMinute);
+  $('setApiKeyMode').value = state.settings.apiKeyMode || 'balanced';
+  $('setFreeTierSafeMode').checked = state.settings.freeTierSafeMode !== false;
   await renderApiKeys(r.apiKeys || []);
   const st = state.settings;
   $('setTitleMode').value = st.titleLengthMode || 'fixed';
@@ -127,6 +129,8 @@ function collectSettings() {
     geminiModel: $('setGeminiModel').value.trim() || MetaCore.DEFAULTS.geminiModel,
     concurrency: MetaCore.clampConcurrency($('setConcurrency').value),
     requestsPerMinute: MetaCore.clampRequestsPerMinute($('setRpm').value),
+    apiKeyMode: $('setApiKeyMode').value,
+    freeTierSafeMode: $('setFreeTierSafeMode').checked,
     keywordCount: MetaCore.clampKeywordCount($('setKeywordCount').value),
     titleLengthMode: $('setTitleMode').value,
     titleLength: Number($('setTitleLength').value),
