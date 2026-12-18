@@ -676,9 +676,13 @@ function getAutoUpdater() {
 }
 
 function updateSupport() {
-  // Do not consume Muse AI's releases. Enable electron-updater only after
-  // a dedicated Mamun-edition release feed/channel has been configured.
-  return { supported: false, reason: 'Automatic updates will be enabled when the separate Microstock Meta by Mamun release channel is published.' };
+  // Only the installed Windows build uses the dedicated Mamun update feed.
+  // electron-builder writes the matching GitHub provider into app-update.yml.
+  return updaterLib.updateSupport({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    isPortable: !!process.env.PORTABLE_EXECUTABLE_DIR
+  });
 }
 
 async function checkForUpdates(silent) {
