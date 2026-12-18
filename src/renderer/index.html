@@ -16,6 +16,8 @@
     </div>
   </div>
   <div class="header-actions">
+    <span id="accountStatus" class="account-status">Account: checking…</span>
+    <button id="btnAccountLogout" class="btn small ghost hidden">Sign Out</button>
     <button id="btnSaveProject" class="btn ghost">Save Project</button>
     <button id="btnLoadProject" class="btn ghost">Load Project</button>
     <button id="btnRegenAll" class="btn ghost">&#8635; Regenerate All</button>
@@ -41,6 +43,20 @@
     <button id="btnDiscardBackup" class="btn small ghost">Discard</button>
   </span>
 </section>
+
+<div id="authGate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <div class="auth-card">
+    <div class="auth-brand">Microstock Meta by Mamun</div>
+    <h2 id="authTitle">Student Account</h2>
+    <p class="hint">Create an account and wait for administrator approval, or sign in if your account is already approved. Your access duration and device limit are controlled by the administrator.</p>
+    <div class="auth-tabs"><button id="authModeLogin" class="btn active">Sign In</button><button id="authModeSignup" class="btn">Create Account</button></div>
+    <div id="authNameWrap" class="hidden"><label>Full name<input id="authName" type="text" autocomplete="name" maxlength="100" placeholder="Your name"></label></div>
+    <label>Email<input id="authEmail" type="email" autocomplete="username" maxlength="254" placeholder="name@example.com"></label>
+    <label>Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8" maxlength="128" placeholder="Password"></label>
+    <p id="authMessage" class="auth-message hint" aria-live="polite">Checking account…</p>
+    <button id="authSubmit" class="btn primary auth-submit">Sign In</button>
+  </div>
+</div>
 
 <section class="toolbar card">
   <div class="toolbar-row">
@@ -144,6 +160,10 @@
           <label>Custom instructions (all files) <textarea id="setCustom" rows="3" placeholder="e.g. Always mention flat vector style"></textarea></label>
         </section>
         <section data-panel="api" class="hidden">
+          <h3>Account / Student Login</h3>
+          <p class="hint">Connect this app to your account server. Students can register from the sign-in screen; an administrator approves each account and sets its expiry date and allowed device count.</p>
+          <label>Account Server URL <input type="url" id="setAccountServerUrl" placeholder="https://your-account-server.example.com"></label>
+          <p class="hint">Leave empty to disable account login. Use your deployed server base URL (without /auth/login).</p>
           <h3>Gemini API</h3>
           <h4>Multi-Key Manager <span class="hint" id="keyState"></span></h4>
           <p class="hint">Add as many Gemini API keys as you need. Keys are encrypted with Windows secure storage (DPAPI) and never shown in full. One key is assigned to one active request at a time; 429 responses trigger key cooldown and rotation. Google quota is still enforced per project.</p>
