@@ -1,15 +1,19 @@
 'use strict';
 
-/* In-memory scheduler for encrypted Gemini keys. A key is leased to one
- * request at a time; 429 responses cool down that key before it is selected
- * again. Project-level quota is still enforced by Google's service. */
+/* In-memory scheduler for encrypted Gemini keys. Quotas are project-scoped:
+ * keys labelled with the same project share cooldowns. This is not a way to
+ * multiply a single project's Google quota. */
 class ApiKeyManager {
   constructor(options) {
     this.keys = [];
     this.projectCooldowns = new Map();
     this.cursor = 0;
-    this.cooldownMs = Math.max(1000, Number(options && options.cooldownMs) || 30000);
+    this.mode = 'balanced';
+    this.cooldownMs = Math.max(1000, Number(options && options.cooldownMs) || 60000);
     this.now = (options && options.now) || Date.now;
+  }
+  setMode(mode) {
+    this.mode = mode === 'fallback' ? 'fallback' : 'balanced';
   }
   setKeys(keys) {
     const previous = new Map(this.keys.map(k => [k.id, k]));
@@ -27,26 +31,38 @@ class ApiKeyManager {
         e.status = 401; throw e;
       }
       const now = this.now();
-      for (let offset = 0; offset < this.keys.length; offset++) {
-        const idx = (this.cursor + offset) % this.keys.length;
-        const key = this.keys[idx];
-        if (!key.inFlight && Math.max(key.cooldownUntil, this.projectCooldowns.get(key.project) || 0) <= now && !key.invalid) {
-          key.inFlight++;
-          this.cursor = (idx + 1) % this.keys.length;
-          return key;
+      if (this.mode === 'fallback') {
+        // Conservative mode: only one request at a time, preferring the first
+        // healthy key/project. Move to another project only while this one cools.
+        const candidate = this.keys.find(k => !k.invalid &&
+          Math.max(k.cooldownUntil, this.projectCooldowns.get(k.project) || 0) <= now);
+        if (candidate && !this.keys.some(k => k.inFlight)) {
+          candidate.inFlight++;
+          return candidate;
+        }
+      } else {
+        for (let offset = 0; offset < this.keys.length; offset++) {
+          const idx = (this.cursor + offset) % this.keys.length;
+          const key = this.keys[idx];
+          if (!key.inFlight && Math.max(key.cooldownUntil, this.projectCooldowns.get(key.project) || 0) <= now && !key.invalid) {
+            key.inFlight++;
+            this.cursor = (idx + 1) % this.keys.length;
+            return key;
+          }
         }
       }
-      const available = this.keys.filter(k => !k.inFlight && !k.invalid).sort((a, b) => Math.max(a.cooldownUntil, this.projectCooldowns.get(a.project) || 0) - Math.max(b.cooldownUntil, this.projectCooldowns.get(b.project) || 0))[0];
-      if (available) {
-        const waitMs = Math.max(25, Math.min(1000, Math.max(available.cooldownUntil, this.projectCooldowns.get(available.project) || 0) - now));
-        await new Promise(resolve => setTimeout(resolve, waitMs));
-        continue;
-      }
-      if (this.keys.every(k => k.invalid)) {
+      const valid = this.keys.filter(k => !k.invalid);
+      if (!valid.length) {
         const e = new Error('All saved Gemini API keys are invalid or rejected. Test or replace them in Settings.');
         e.status = 401; throw e;
       }
-      await new Promise(resolve => setTimeout(resolve, 50));
+      const cooldowns = valid.map(k => Math.max(k.cooldownUntil, this.projectCooldowns.get(k.project) || 0));
+      const future = cooldowns.filter(t => t > now);
+      if (future.length && !valid.some(k => k.inFlight) && (this.mode === 'fallback' || valid.every(k => k.inFlight || Math.max(k.cooldownUntil, this.projectCooldowns.get(k.project) || 0) > now))) {
+        await new Promise(resolve => setTimeout(resolve, Math.max(25, Math.min(1000, Math.min(...future) - now))));
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
     }
   }
   release(key, error, success) {
