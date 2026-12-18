@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - mamun/multi-key-edition
+      - mamun/multi-key-safety-modes
   workflow_dispatch:
 
 permissions:
