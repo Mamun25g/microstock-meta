@@ -1,0 +1,29 @@
+# Render Blueprint — https://render.com/docs/blueprint-spec
+# Deploy: push this folder to GitHub, then in Render choose
+# "New +" -> "Blueprint" and select the repository.
+# (Or create a Web Service manually with the same settings — see DEPLOY-BN.md.)
+services:
+  - type: web
+    name: microstock-meta-server
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # Supabase connection string (Project Settings -> Database -> Connection string -> URI)
+      - key: DATABASE_URL
+        sync: false
+      # Long random secret used to sign login tokens.
+      # Render can generate one for you; or paste your own.
+      - key: JWT_SECRET
+        generateValue: true
+      # First admin account, created automatically on first run.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Self-signup: false = signups wait for admin approval in the panel;
+      # true = approved immediately. Keep false unless you want open signup.
+      - key: AUTO_APPROVE
+        value: "false"
