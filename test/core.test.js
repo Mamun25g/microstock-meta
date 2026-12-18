@@ -157,7 +157,7 @@ test('queue: concurrency runs parallel workers up to the limit', async () => {
     }
   };
   await core.processBatch(items, prov,
-    { concurrency: 3, requestsPerMinute: 1000 },
+    { concurrency: 3, requestsPerMinute: 1000, freeTierSafeMode: false },
     { paused: false, stopped: false }, {});
   assert.strictEqual(maxActive, 3);
   assert.ok(items.every(i => i.status === 'done'));
@@ -168,7 +168,7 @@ test('queue: requestsPerMinute paces Gemini request starts', async () => {
   const waits = [];
   const prov = { gemini: async () => OK_JSON };
   await core.processBatch(items, prov,
-    { concurrency: 3, requestsPerMinute: 60 }, // 1 start/sec
+    { concurrency: 3, requestsPerMinute: 60, freeTierSafeMode: false }, // 1 start/sec
     { paused: false, stopped: false }, {},
     async ms => { waits.push(ms); });
   assert.ok(items.every(i => i.status === 'done'));
