@@ -444,44 +444,57 @@ ipcMain.handle('ai:generate', async (_e, req) => {
   const settings = core.sanitizeSettings(Object.assign({}, raw.settings || {}, (req && req.settings) || {}));
   apiKeyManager.setMode(settings.apiKeyMode);
   const prompt = core.buildPrompt(settings, (req && (req.filename || req.fileType)) || '');
-  const leasedKey = await apiKeyManager.acquire();
-  const apiKey = leasedKey.key;
-  const base = { apiKey, model: settings.geminiModel, prompt };
-  try {
-  /* Video (v0.5.8): Chromium in Electron cannot decode H.264, so frames
-   * cannot be captured reliably — the clip itself goes to Gemini, which
-   * supports video/mp4 and video/mov. Small clips inline (<15 MB keeps the
-   * whole request under Google's 20 MB inline guidance); larger clips go
-   * through the Files API. */
-  if (req && req.videoPath) {
-    const ext = path.extname(String(req.videoPath)).toLowerCase();
-    const mime = ext === '.mov' ? 'video/mov' : 'video/mp4';
-    const videoStat = fs.statSync(req.videoPath);
-    if (videoStat.size > MAX_VIDEO_BYTES) throw new Error('Video is too large. Maximum supported size is 512 MB.');
-    const bytes = fs.readFileSync(req.videoPath);
-    if (bytes.length <= 15 * 1024 * 1024) {
-      return await providers.geminiGenerate(Object.assign({}, base, {
-        images: [{ base64: bytes.toString('base64'), mime }]
-      }));
+  const maxOverloadRetries = 2;
+  let lastError;
+  for (let attempt = 0; attempt <= maxOverloadRetries; attempt++) {
+    const leasedKey = await apiKeyManager.acquire();
+    const base = { apiKey: leasedKey.key, model: settings.geminiModel, prompt };
+    try {
+      /* Video (v0.5.8): Chromium in Electron cannot decode H.264, so frames
+       * cannot be captured reliably — the clip itself goes to Gemini, which
+       * supports video/mp4 and video/mov. Small clips inline (<15 MB keeps the
+       * whole request under Google's 20 MB inline guidance); larger clips go
+       * through the Files API. */
+      let result;
+      if (req && req.videoPath) {
+        const ext = path.extname(String(req.videoPath)).toLowerCase();
+        const mime = ext === '.mov' ? 'video/mov' : 'video/mp4';
+        const videoStat = fs.statSync(req.videoPath);
+        if (videoStat.size > MAX_VIDEO_BYTES) throw new Error('Video is too large. Maximum supported size is 512 MB.');
+        const bytes = fs.readFileSync(req.videoPath);
+        if (bytes.length <= 15 * 1024 * 1024) {
+          result = await providers.geminiGenerate(Object.assign({}, base, {
+            images: [{ base64: bytes.toString('base64'), mime }]
+          }));
+        } else {
+          const uploaded = await providers.uploadToFilesApi({
+            apiKey: leasedKey.key, bytes, mime, displayName: path.basename(String(req.videoPath)), requestTimeoutMs: 120000
+          });
+          result = await providers.geminiGenerate(Object.assign({}, base, {
+            fileUri: uploaded.uri, fileMime: uploaded.mimeType
+          }));
+        }
+      } else {
+        result = await providers.geminiGenerate(Object.assign({}, base, {
+          imageBase64: req.imageBase64,
+          images: Array.isArray(req.images) ? req.images : undefined,
+          mimeType: req.mimeType || 'image/jpeg'
+        }));
+      }
+      apiKeyManager.release(leasedKey, null, true);
+      return result;
+    } catch (error) {
+      lastError = error;
+      apiKeyManager.release(leasedKey, error, false);
+      const isTemporaryOverload = Number(error && error.status) === 503 ||
+        /high demand|overloaded|temporarily unavailable|service unavailable/i.test(String(error && error.message || ''));
+      if (!isTemporaryOverload || attempt >= maxOverloadRetries) throw error;
+      // The failed project's keys are now cooling down. The next acquire()
+      // selects another healthy project when available; at most two retries.
+      await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
     }
-    const uploaded = await providers.uploadToFilesApi({
-      apiKey, bytes, mime, displayName: path.basename(String(req.videoPath)), requestTimeoutMs: 120000
-    });
-    return await providers.geminiGenerate(Object.assign({}, base, {
-      fileUri: uploaded.uri, fileMime: uploaded.mimeType
-    }));
   }
-  return await providers.geminiGenerate(Object.assign({}, base, {
-    imageBase64: req.imageBase64,
-    images: Array.isArray(req.images) ? req.images : undefined,
-    mimeType: req.mimeType || 'image/jpeg'
-  }));
-  } catch (error) {
-    apiKeyManager.release(leasedKey, error, false);
-    throw error;
-  } finally {
-    if (leasedKey.inFlight) apiKeyManager.release(leasedKey, null, true);
-  }
+  throw lastError || new Error('Gemini generation failed.');
 });
 
 /* CSV export (v0.5.3): only ticked marketplaces, only when Export is run,
