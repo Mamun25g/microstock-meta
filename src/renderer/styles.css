@@ -209,3 +209,16 @@ main.dragging{border-color:var(--accent);background:var(--accent-soft)}
 .api-key-status{font-size:11px;color:var(--ok-text)}
 .api-key-status.cooldown{color:var(--warn-text)} .api-key-status.invalid{color:var(--bad-text)}
 @media(max-width:700px){.api-key-row{grid-template-columns:1fr auto}.api-key-row .key-mask{grid-column:1}}
+
+/* ---------- student account / license gate ---------- */
+.account-status{align-self:center;color:var(--muted);font-size:12px;padding:0 5px}
+.account-status.ok{color:var(--ok-text)}
+.auth-gate{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(4,8,16,.88);backdrop-filter:blur(7px)}
+.auth-card{width:min(440px,96vw);padding:28px;background:var(--card);border:1px solid var(--border);border-radius:16px;box-shadow:0 20px 70px rgba(0,0,0,.45)}
+.auth-brand{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px}
+.auth-card h2{font-size:23px;margin-bottom:8px}.auth-card>p{margin:8px 0 18px}
+.auth-card label{display:flex;flex-direction:column;gap:6px;margin:12px 0;color:var(--muted);font-size:13px}
+.auth-card input{width:100%;padding:11px 12px;background:var(--input);color:var(--text);border:1px solid var(--border);border-radius:8px;font:inherit}
+.auth-tabs{display:flex;gap:8px;margin:16px 0}.auth-tabs .btn{flex:1}.auth-tabs .btn.active{border-color:var(--accent);color:var(--accent)}
+.auth-submit{width:100%;margin-top:6px;padding:11px}.auth-message{min-height:20px;margin:12px 0!important;white-space:pre-wrap}
+@media(max-width:700px){.auth-card{padding:22px}.account-status{display:none}}
