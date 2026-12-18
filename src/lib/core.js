@@ -736,7 +736,7 @@
 
     async function processItem(item) {
       item.status = 'working'; item.error = '';
-      if (cb.onItem) cb.onItem(item);
+      if (cb.onItem) await cb.onItem(item);
       try {
         const meta = await tryGemini(item);
         Object.assign(item, meta);
@@ -748,7 +748,7 @@
         item.error = friendlyError(e);
       }
       done++;
-      if (cb.onItem) cb.onItem(item);
+      if (cb.onItem) await cb.onItem(item);
       if (cb.onProgress) cb.onProgress(done, items.length);
     }
 
