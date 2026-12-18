@@ -26,7 +26,9 @@
     'cool','nice','awesome','amazing','beautiful image','best image','top quality','premium quality'
   ];
 
-  const DEFAULT_SERVER_URL = ''; // Set only after the account server is deployed and verified.\n\n  const DEFAULTS = {
+  const DEFAULT_SERVER_URL = ''; // Set only after the account server is deployed and verified.
+
+  const DEFAULTS = {
     geminiModel: 'gemini-3.5-flash-lite',
     keywordCount: 50,
     titleLengthMode: 'fixed', // 'fixed' | 'auto'
@@ -60,7 +62,8 @@
     embedOutputFolder: '', // '' = "embedded" subfolder next to each original
     embedOverwrite: false, // false = write copies, originals untouched (safe default)
     embedBackup: true, // when overwriting, keep untouched copy in backup-originals/
-    autoEmbed: false, // embed automatically after a generate batch finishes\n    accountServerUrl: '' // optional account server; empty keeps login disabled
+    autoEmbed: false, // embed automatically after a generate batch finishes
+    accountServerUrl: '' // optional account server; empty keeps login disabled
     // v0.5.3: no auto CSV on embed (old auto-CSV setting is
     // dropped by sanitizeSettings); CSVs only on Export, into a CSV/ folder.
   };
@@ -223,7 +226,7 @@
     return 'Expires ' + new Date(expiresAt).toISOString().slice(0, 10);
   }
 
-  \n  function clampRange(v, min, max, dflt) {
+  function clampRange(v, min, max, dflt) {
     const n = Number(v);
     if (!Number.isFinite(n)) return dflt;
     return Math.min(max, Math.max(min, Math.round(n)));
