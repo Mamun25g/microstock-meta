@@ -26,7 +26,7 @@
     'cool','nice','awesome','amazing','beautiful image','best image','top quality','premium quality'
   ];
 
-  const DEFAULTS = {
+  const DEFAULT_SERVER_URL = ''; // Set only after the account server is deployed and verified.\n\n  const DEFAULTS = {
     geminiModel: 'gemini-3.5-flash-lite',
     keywordCount: 50,
     titleLengthMode: 'fixed', // 'fixed' | 'auto'
@@ -60,7 +60,7 @@
     embedOutputFolder: '', // '' = "embedded" subfolder next to each original
     embedOverwrite: false, // false = write copies, originals untouched (safe default)
     embedBackup: true, // when overwriting, keep untouched copy in backup-originals/
-    autoEmbed: false // embed automatically after a generate batch finishes
+    autoEmbed: false, // embed automatically after a generate batch finishes\n    accountServerUrl: '' // optional account server; empty keeps login disabled
     // v0.5.3: no auto CSV on embed (old auto-CSV setting is
     // dropped by sanitizeSettings); CSVs only on Export, into a CSV/ folder.
   };
@@ -88,7 +88,142 @@
     return out;
   }
 
-  function clampRange(v, min, max, dflt) {
+  function normalizeServerUrl(value) {
+    if (typeof value !== 'string') return '';
+    let v = value.trim();
+    if (!v || /\s/.test(v)) return '';
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) {
+      v = (/^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(v) ? 'http://' : 'https://') + v;
+    }
+    let u;
+    try { u = new URL(v); } catch (_) { return ''; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    // Require a real host (domain, IP or localhost) — a lone word is a typo.
+    if (!u.hostname || (u.hostname !== 'localhost' && !u.hostname.includes('.') &&
+        !u.hostname.includes(':'))) return '';
+    const pathPart = u.pathname.replace(/\/+$/, '');
+    return u.origin + pathPart;
+  }
+
+  /* Effective account server URL (v0.8.1): the Settings URL wins when
+   * set; otherwise the built-in DEFAULT_SERVER_URL is used. Both empty
+   * (the shipped state until the server is deployed) = '' = no login
+   * required. defaultUrl is injectable for tests. */
+  function effectiveServerUrl(settingsUrl, defaultUrl) {
+    const fromSettings = normalizeServerUrl(settingsUrl);
+    if (fromSettings) return fromSettings;
+    return normalizeServerUrl(defaultUrl === undefined ? DEFAULT_SERVER_URL : defaultUrl);
+  }
+
+  /* Map a server/network auth failure to one clear English sentence.
+   * input: {code, status, message} (any subset) or a plain string.
+   * context: 'login' (401 = wrong password), 'signup' (409 = email
+   * already registered) or 'heartbeat' (401 = session no longer
+   * valid). Server codes understood, in any casing/separator style:
+   * invalid_credentials, pending_approval, email_exists,
+   * weak_password, account_disabled, account_expired,
+   * device_limit_reached, invalid_token, ... */
+  function authErrorMessage(input, context) {
+    const o = (input && typeof input === 'object') ? input : { message: String(input || '') };
+    const code = String(o.code || o.error || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const status = Number(o.status) || 0;
+    const msg = String(o.message || o.serverMessage || '');
+    const hay = code + ' ' + msg.toLowerCase();
+    if (code === 'network_error' || code === 'unreachable' ||
+        /econnrefused|enotfound|eai_again|etimedout|econnreset|fetch failed|network|timed? ?out|abort/.test(hay)) {
+      return 'Cannot reach the account server. Check your internet connection and the server URL, then try again.';
+    }
+    if (/pending_approval|pending approval|awaiting approval|waiting for approval|not_yet_approved|not approved/.test(hay)) {
+      return 'Your account is waiting for approval. Please try signing in again after the administrator approves it.';
+    }
+    if (/email_exists|email_taken|already_exists|already_registered|already exists|already registered|already in use/.test(hay) ||
+        (status === 409 && context === 'signup')) {
+      return 'An account with this email already exists. Please sign in instead.';
+    }
+    if (/weak_password|password_too_short|password_too_weak|password.*(too short|too weak|at least|minimum|must be)/.test(hay) ||
+        (context === 'signup' && status === 400 && /password/.test(hay))) {
+      return 'Password is too weak or too short. Please choose a longer password and try again.';
+    }
+    if (/invalid_email|email.*(invalid|not valid)|valid email/.test(hay) ||
+        (context === 'signup' && status === 400 && /email/.test(hay))) {
+      return 'Please enter a valid email address.';
+    }
+    if (/device_limit|too_many_devices|max_devices|device limit/.test(hay)) {
+      return 'Device limit reached. This account is already signed in on the maximum number of devices. Please contact the administrator.';
+    }
+    if (/disabled|deactivated|suspended/.test(hay)) {
+      return 'This account has been disabled. Please contact the administrator.';
+    }
+    if (/account_expired|subscription_expired|expired/.test(hay) && !/token|session/.test(hay)) {
+      return 'This account has expired. Please renew your account to continue.';
+    }
+    if (/invalid_token|token_expired|session_expired|token.*(invalid|expired)|session.*(invalid|expired)/.test(hay)) {
+      return 'Your session has expired. Please sign in again.';
+    }
+    if (/invalid_credentials|invalid_password|wrong_password|invalid_login|incorrect|wrong (email|password)/.test(hay) ||
+        (status === 401 && context === 'login') || (status === 403 && context === 'login')) {
+      return 'Wrong email or password. Please check and try again.';
+    }
+    if (status === 401 || status === 403) {
+      return 'Your session has expired. Please sign in again.';
+    }
+    if (status === 404) {
+      return 'Cannot reach the account server. Check your internet connection and the server URL, then try again.';
+    }
+    // A short, human server message is shown as-is; codes/JSON are not.
+    if (msg && msg.length <= 160 && !/^[a-z0-9_]+$/i.test(msg.trim()) && !/[{}<>]/.test(msg)) return msg.trim();
+    if (context === 'signup') return 'Sign-up failed. Please try again.';
+    return context === 'login'
+      ? 'Sign-in failed. Please try again.'
+      : 'Could not verify your account. Please sign in again.';
+  }
+
+  /* Offline grace (v0.8.0): server unreachable at launch but a token is
+   * stored -> keep working for up to 3 days from the last successful
+   * heartbeat/login, unless the account expiry itself has passed. */
+  const OFFLINE_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
+  function isAccountExpired(expiresAt, now) {
+    if (!expiresAt) return false;
+    const t = Date.parse(expiresAt);
+    if (!Number.isFinite(t)) return false;
+    return t <= (Number(now) || Date.now());
+  }
+  function offlineGraceAllowed(opts) {
+    const o = opts || {};
+    if (!o.hasToken) return false;
+    if (isAccountExpired(o.expiresAt, o.now)) return false;
+    const last = Date.parse(o.lastHeartbeatAt || '');
+    if (!Number.isFinite(last)) return false;
+    const now = Number(o.now) || Date.now();
+    return now - last <= OFFLINE_GRACE_MS && last <= now + 60 * 1000;
+  }
+
+  /* Machine ID: generated once (UUID), then persisted and reused so the
+   * server sees this PC as the same device on every launch. */
+  function ensureMachineId(existing, generate) {
+    const cur = String(existing || '').trim();
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cur)) return cur;
+    return String(generate());
+  }
+
+  /* User info as stored/shown: {name, email, expiresAt}. Accepts the
+   * common server field spellings (expires_at / expiry / valid_until). */
+  function sanitizeAuthUser(user) {
+    const u = (user && typeof user === 'object') ? user : {};
+    const rawExpiry = u.expiresAt || u.expires_at || u.expiry || u.expires || u.valid_until || u.validUntil || '';
+    const expiryMs = rawExpiry ? Date.parse(rawExpiry) : NaN;
+    return {
+      name: String(u.name || u.full_name || u.fullName || '').trim().slice(0, 120),
+      email: String(u.email || '').trim().slice(0, 200),
+      expiresAt: Number.isFinite(expiryMs) ? new Date(expiryMs).toISOString() : ''
+    };
+  }
+  function formatAccountExpiry(expiresAt) {
+    if (!expiresAt || !Number.isFinite(Date.parse(expiresAt))) return 'No expiry';
+    return 'Expires ' + new Date(expiresAt).toISOString().slice(0, 10);
+  }
+
+  \n  function clampRange(v, min, max, dflt) {
     const n = Number(v);
     if (!Number.isFinite(n)) return dflt;
     return Math.min(max, Math.max(min, Math.round(n)));
@@ -866,5 +1001,5 @@
     return out;
   }
 
-  return { DEFAULTS, DEFAULT_BANNED_WORDS, stripBannedText, sanitizeSettings, clampRange, fileTypeOf, pairPaths, addHistoryEntry, ensurePeriod, trimText, AGENCIES, SHUTTERSTOCK_CATEGORIES, normalizeShutterstockCategories, buildPrompt, parseMetadata, extractJsonText, cleanKeywords, cleanTitle, clampKeywordCount, parseBanned, csvEscape, csvForAgency, selectedCsvMarkets, csvFileName, adobeCategoryNumber, processBatch, friendlyError, clampConcurrency, clampRequestsPerMinute, isQuotaError, sanitizeFilenameBase, splitPath, planRenames, wordCount, cleanupItem, bulkEditItems, qualityCheck, findSimilarItems };
+  return { DEFAULT_SERVER_URL, normalizeServerUrl, effectiveServerUrl, authErrorMessage, OFFLINE_GRACE_MS, isAccountExpired, offlineGraceAllowed, ensureMachineId, sanitizeAuthUser, formatAccountExpiry, DEFAULTS, DEFAULT_BANNED_WORDS, stripBannedText, sanitizeSettings, clampRange, fileTypeOf, pairPaths, addHistoryEntry, ensurePeriod, trimText, AGENCIES, SHUTTERSTOCK_CATEGORIES, normalizeShutterstockCategories, buildPrompt, parseMetadata, extractJsonText, cleanKeywords, cleanTitle, clampKeywordCount, parseBanned, csvEscape, csvForAgency, selectedCsvMarkets, csvFileName, adobeCategoryNumber, processBatch, friendlyError, clampConcurrency, clampRequestsPerMinute, isQuotaError, sanitizeFilenameBase, splitPath, planRenames, wordCount, cleanupItem, bulkEditItems, qualityCheck, findSimilarItems };
 });
