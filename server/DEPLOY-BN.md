@@ -162,6 +162,56 @@ Render সার্ভিসের **Environment** ট্যাবে এই ৪
 > কলাম নিজে নিজে যোগ হয়ে যাবে, আর আগের সব ইউজার আগের মতোই চালু
 > থাকবে (তাদের আবার অ্যাপ্রুভ করতে হবে না)।
 
+## ধাপ ৭.২: Email Notification + এক ক্লিকে Approve (নতুন)
+
+এটা চালু করলে নতুন ছাত্র সাইনআপ করলেই আপনার Email-এ খবর আসবে —
+ছাত্রের নাম/ইমেইলসহ **Approve student** আর **Reject** বাটন থাকবে।
+Email থেকেই এক ক্লিকে Approve করা যাবে, Admin Panel খুলতে হবে না।
+লিংকগুলো **৭ দিন** পর্যন্ত কাজ করে; মেয়াদ শেষ হলে Admin Panel-এর
+Pending Approvals থেকে Approve করুন।
+
+### Gmail App Password বানানো (একবারই করতে হবে)
+
+> ⚠️ নিজের আসল Gmail পাসওয়ার্ড কখনোই বসাবেন না। Gmail-এর জন্য
+> আলাদা **App Password** লাগে।
+
+1. যে Gmail দিয়ে Email পাঠাতে/পেতে চান, সেই অ্যাকাউন্টে লগইন করুন।
+2. **2-Step Verification** চালু করুন (আগে থেকে চালু থাকলে এই ধাপ বাদ):
+   https://myaccount.google.com/security → **2-Step Verification** → চালু করুন।
+3. App Password বানান: https://myaccount.google.com/apppasswords
+   - নাম দিন যেমন `Microstock Meta` → **Create** ক্লিক করুন।
+   - ১৬ অক্ষরের একটা পাসওয়ার্ড দেখাবে (মাঝে মাঝে ফাঁকসহ) — কপি করে রাখুন।
+     এটা আর পরে দেখা যাবে না; হারালে নতুন করে বানাতে হবে।
+
+### Render-এ Email-এর Environment Variables বসানো
+
+Render সার্ভিসের **Environment** ট্যাবে আরও এইগুলো যোগ করুন:
+
+| Key           | Value |
+|---------------|-------|
+| `SMTP_HOST`   | `smtp.gmail.com` |
+| `SMTP_PORT`   | `587` |
+| `SMTP_USER`   | আপনার Gmail ঠিকানা, যেমন `you@gmail.com` |
+| `SMTP_PASS`   | উপরে বানানো **১৬ অক্ষরের App Password** (ফাঁক ছাড়া বসালেও চলবে) |
+| `MAIL_FROM`   | (ঐচ্ছিক) Email-এ প্রেরক হিসেবে যা দেখাবে, যেমন `Microstock Meta <you@gmail.com>` |
+| `PUBLIC_BASE_URL` | (ঐচ্ছিক) আপনার সার্ভারের ঠিকানা, যেমন `https://microstock-meta-server.onrender.com` — Approve লিংকে এই ঠিকানাই ব্যবহার হবে। না বসালেও চলবে, সার্ভার নিজে বুঝে নেবে। |
+
+Save করলেই সার্ভার রিস্টার্ট হবে। Logs-এ এই লাইন দেখালে Email চালু:
+
+```
+Email: signup notifications ON (admin gets one-click approve/reject links).
+```
+
+তারপর টেস্ট করুন: অ্যাপ থেকে অন্য একটা ইমেইল দিয়ে সাইনআপ করুন —
+`ADMIN_EMAIL`-এ Email আসার কথা (Spam ফোল্ডারও দেখুন)। Email-এর
+**Approve student** বাটনে ক্লিক করলেই "Student approved" পেজ দেখাবে,
+আর ছাত্র লগইন করতে পারবে।
+
+> Email না বসালেও সব আগের মতোই চলবে — শুধু নোটিফিকেশন আসবে না,
+> Admin Panel থেকে Approve করতে হবে। Email পাঠাতে ব্যর্থ হলেও
+> (ভুল App Password ইত্যাদি) সাইনআপ আটকাবে না; Logs-এ
+> `[mail] Failed to send signup notification: ...` লাইন দেখা যাবে।
+
 ## ধাপ ৮: Microstock Meta অ্যাপে Server URL বসানো
 
 1. Microstock Meta অ্যাপ খুলুন → **Settings**-এ যান।

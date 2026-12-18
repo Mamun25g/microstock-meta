@@ -16,6 +16,7 @@ try {
 
 const { createApp, initDb } = require('./app');
 const { createPool } = require('./db');
+const { createMailer } = require('./mailer');
 
 async function main() {
   const port = Number(process.env.PORT) || 3000;
@@ -38,13 +39,26 @@ async function main() {
 
   const autoApprove =
     String(process.env.AUTO_APPROVE || '').trim().toLowerCase() === 'true';
-  const app = createApp({ pool, jwtSecret, autoApprove });
+  const mailer = createMailer(process.env);
+  const app = createApp({
+    pool,
+    jwtSecret,
+    autoApprove,
+    mailer,
+    adminEmail: process.env.ADMIN_EMAIL,
+    baseUrl: process.env.PUBLIC_BASE_URL,
+  });
   app.listen(port, () => {
     console.log(`Microstock Meta server listening on port ${port}`);
     console.log(
       autoApprove
         ? 'Signup: AUTO_APPROVE=true — new signups are approved immediately.'
         : 'Signup: new signups stay pending until an admin approves them.'
+    );
+    console.log(
+      mailer
+        ? 'Email: signup notifications ON (admin gets one-click approve/reject links).'
+        : 'Email: SMTP not configured — signup notifications OFF (approve from admin panel).'
     );
     console.log(`Admin panel: http://localhost:${port}/`);
   });

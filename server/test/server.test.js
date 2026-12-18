@@ -808,3 +808,235 @@ test('usage report: non-admin is forbidden, anonymous is unauthorized', async ()
   const anon = await req('GET', '/admin/stats');
   assert.equal(anon.status, 401);
 });
+
+// ---------------------------------------------------------------------------
+// Email notification + one-click approve/reject links
+// ---------------------------------------------------------------------------
+
+const jwtForTest = require('jsonwebtoken');
+
+async function startMailApp(mailer) {
+  const db = newDb();
+  const { Pool } = db.adapters.createPg();
+  const p = new Pool();
+  await initDb(p, { adminEmail: 'boss@test.local', adminPassword: 'boss-pass-123' });
+  const app = createApp({
+    pool: p,
+    jwtSecret: 'mail-test-secret',
+    autoApprove: false,
+    mailer,
+    adminEmail: 'boss@test.local',
+  });
+  const srv = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  return { srv, pool: p, base: `http://127.0.0.1:${srv.address().port}` };
+}
+
+async function reqAt(baseUrl, method, path, body, token) {
+  const res = await fetch(baseUrl + path, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data = {};
+  try { data = JSON.parse(text); } catch { /* HTML page */ }
+  return { status: res.status, data, text };
+}
+
+test('signup emails admin; approve link approves; second click says already approved', async () => {
+  const sent = [];
+  const { srv, base: b } = await startMailApp({
+    sendSignupNotification: async (msg) => { sent.push(msg); },
+  });
+  try {
+    const signup = await reqAt(b, 'POST', '/auth/signup', {
+      name: 'Link Student', email: 'link@test.local', password: 'student-pass',
+    });
+    assert.equal(signup.status, 201);
+    assert.equal(signup.data.pending, true);
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'boss@test.local');
+    assert.equal(sent[0].name, 'Link Student');
+    assert.equal(sent[0].email, 'link@test.local');
+    assert.match(sent[0].approveUrl, /\/admin\/approve-link\?token=/);
+    assert.match(sent[0].rejectUrl, /\/admin\/reject-link\?token=/);
+
+    // Cannot log in before approval.
+    const early = await reqAt(b, 'POST', '/auth/login', {
+      email: 'link@test.local', password: 'student-pass', machine_id: 'm1',
+    });
+    assert.equal(early.status, 403);
+    assert.equal(early.data.error, 'pending_approval');
+
+    // The approve token must not work as a login (Bearer) token.
+    const approveToken = new URL(sent[0].approveUrl).searchParams.get('token');
+    const misuse = await reqAt(b, 'GET', '/admin/users', undefined, approveToken);
+    assert.equal(misuse.status, 401);
+
+    // One click approves (no login needed), HTML confirmation shown.
+    const click = await reqAt(b, 'GET', new URL(sent[0].approveUrl).pathname +
+      '?token=' + approveToken);
+    assert.equal(click.status, 200);
+    assert.match(click.text, /Student approved/);
+    assert.match(click.text, /link@test\.local/);
+
+    const login = await reqAt(b, 'POST', '/auth/login', {
+      email: 'link@test.local', password: 'student-pass', machine_id: 'm1',
+    });
+    assert.equal(login.status, 200);
+    assert.ok(login.data.token);
+
+    // Clicking again is harmless: already approved.
+    const again = await reqAt(b, 'GET', '/admin/approve-link?token=' + approveToken);
+    assert.equal(again.status, 200);
+    assert.match(again.text, /Already approved/);
+
+    // Reject link after approval does nothing.
+    const rejectToken = new URL(sent[0].rejectUrl).searchParams.get('token');
+    const rejectLate = await reqAt(b, 'GET', '/admin/reject-link?token=' + rejectToken);
+    assert.equal(rejectLate.status, 200);
+    assert.match(rejectLate.text, /Already approved/);
+  } finally {
+    srv.close();
+  }
+});
+
+test('reject link deletes the pending signup and frees the email', async () => {
+  const sent = [];
+  const { srv, base: b } = await startMailApp({
+    sendSignupNotification: async (msg) => { sent.push(msg); },
+  });
+  try {
+    await reqAt(b, 'POST', '/auth/signup', {
+      name: 'Spam Signup', email: 'spam@test.local', password: 'student-pass',
+    });
+    assert.equal(sent.length, 1);
+    const rejectToken = new URL(sent[0].rejectUrl).searchParams.get('token');
+
+    const click = await reqAt(b, 'GET', '/admin/reject-link?token=' + rejectToken);
+    assert.equal(click.status, 200);
+    assert.match(click.text, /Signup rejected/);
+
+    // Email is free again: a fresh signup succeeds (and notifies again).
+    const again = await reqAt(b, 'POST', '/auth/signup', {
+      name: 'Real Student', email: 'spam@test.local', password: 'student-pass',
+    });
+    assert.equal(again.status, 201);
+    assert.equal(sent.length, 2);
+
+    // Old approve link now points at a deleted user id... unless the id
+    // was reused; either way it must not approve the new account by
+    // accident when ids differ. (pg-mem serial ids are not reused.)
+    const oldApprove = new URL(sent[0].approveUrl).searchParams.get('token');
+    const stale = await reqAt(b, 'GET', '/admin/approve-link?token=' + oldApprove);
+    assert.equal(stale.status, 404);
+    assert.match(stale.text, /Already handled/);
+  } finally {
+    srv.close();
+  }
+});
+
+test('expired, tampered and wrong-purpose link tokens show an error page', async () => {
+  const { srv, base: b, pool: p } = await startMailApp({
+    sendSignupNotification: async () => {},
+  });
+  try {
+    await reqAt(b, 'POST', '/auth/signup', {
+      name: 'Expiry Student', email: 'expiry@test.local', password: 'student-pass',
+    });
+    const { rows } = await p.query(
+      "SELECT id FROM public.users WHERE email = 'expiry@test.local'"
+    );
+    const uid = rows[0].id;
+
+    const expired = jwtForTest.sign(
+      { purpose: 'approve', sub: uid }, 'mail-test-secret', { expiresIn: '-1s' }
+    );
+    const r1 = await reqAt(b, 'GET', '/admin/approve-link?token=' + expired);
+    assert.equal(r1.status, 400);
+    assert.match(r1.text, /expired or invalid/i);
+
+    const r2 = await reqAt(b, 'GET', '/admin/approve-link?token=not-a-token');
+    assert.equal(r2.status, 400);
+
+    const r3 = await reqAt(b, 'GET', '/admin/approve-link');
+    assert.equal(r3.status, 400);
+
+    // A reject token used on the approve endpoint is refused.
+    const wrongPurpose = jwtForTest.sign(
+      { purpose: 'reject', sub: uid }, 'mail-test-secret', { expiresIn: '7d' }
+    );
+    const r4 = await reqAt(b, 'GET', '/admin/approve-link?token=' + wrongPurpose);
+    assert.equal(r4.status, 400);
+
+    // Student is still pending after all of that.
+    const login = await reqAt(b, 'POST', '/auth/login', {
+      email: 'expiry@test.local', password: 'student-pass', machine_id: 'm1',
+    });
+    assert.equal(login.status, 403);
+  } finally {
+    srv.close();
+  }
+});
+
+test('signup still works when SMTP is not configured or mail sending fails', async () => {
+  // No mailer at all (SMTP env unset).
+  const noMail = await startMailApp(null);
+  try {
+    const signup = await reqAt(noMail.base, 'POST', '/auth/signup', {
+      name: 'No Mail', email: 'nomail@test.local', password: 'student-pass',
+    });
+    assert.equal(signup.status, 201);
+    assert.equal(signup.data.pending, true);
+  } finally {
+    noMail.srv.close();
+  }
+
+  // Mailer that throws (SMTP down / wrong password).
+  const badMail = await startMailApp({
+    sendSignupNotification: async () => { throw new Error('SMTP auth failed'); },
+  });
+  try {
+    const signup = await reqAt(badMail.base, 'POST', '/auth/signup', {
+      name: 'Bad Mail', email: 'badmail@test.local', password: 'student-pass',
+    });
+    assert.equal(signup.status, 201);
+    assert.equal(signup.data.pending, true);
+  } finally {
+    badMail.srv.close();
+  }
+});
+
+test('createMailer returns null without SMTP env and builds links with a transport', async () => {
+  const { createMailer } = require('../src/mailer');
+  assert.equal(createMailer({}), null);
+  assert.equal(createMailer({ SMTP_HOST: 'smtp.gmail.com' }), null);
+
+  const sent = [];
+  const mailer = createMailer(
+    { SMTP_USER: 'boss@gmail.com' },
+    { sendMail: async (msg) => { sent.push(msg); } }
+  );
+  assert.ok(mailer);
+  await mailer.sendSignupNotification({
+    to: 'boss@gmail.com',
+    name: 'A <b>Student</b>',
+    email: 'a@test.local',
+    approveUrl: 'https://example.com/admin/approve-link?token=x',
+    rejectUrl: 'https://example.com/admin/reject-link?token=y',
+  });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, 'boss@gmail.com');
+  assert.match(sent[0].subject, /new signup/);
+  assert.match(sent[0].text, /approve-link\?token=x/);
+  assert.match(sent[0].html, /Approve student/);
+  // Student-supplied name is escaped in HTML.
+  assert.equal(sent[0].html.includes('<b>Student</b>'), false);
+  assert.match(sent[0].html, /&lt;b&gt;/);
+});

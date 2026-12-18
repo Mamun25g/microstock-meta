@@ -5,6 +5,7 @@ const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { escapeHtml } = require('./mailer');
 
 // ---------------------------------------------------------------------------
 // Database schema (auto-created on startup)
@@ -192,7 +193,12 @@ function parseExpiresAt(value) {
 // App factory (pool is injected so tests can pass a pg-mem pool)
 // ---------------------------------------------------------------------------
 
-function createApp({ pool, jwtSecret, autoApprove }) {
+function createApp({ pool, jwtSecret, autoApprove, mailer, adminEmail, baseUrl }) {
+  // mailer: optional { sendSignupNotification } (see src/mailer.js). When
+  // absent (SMTP not configured), signups work as before, just no email.
+  // adminEmail: where signup notifications go (ADMIN_EMAIL).
+  // baseUrl: optional public origin for approve/reject links
+  // (PUBLIC_BASE_URL); otherwise derived from the incoming request.
   // AUTO_APPROVE=true -> self-signup is approved immediately (no admin
   // approval step) and signup returns a login token. Default: false.
   const autoApproveSignup =
@@ -203,6 +209,9 @@ function createApp({ pool, jwtSecret, autoApprove }) {
   if (!jwtSecret) throw new Error('createApp requires a jwtSecret');
 
   const app = express();
+  // Render sits behind a proxy; trust X-Forwarded-Proto/Host so links
+  // built from the request use https:// and the public hostname.
+  app.set('trust proxy', 1);
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
 
@@ -219,6 +228,11 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       try {
         payload = jwt.verify(token, jwtSecret);
       } catch {
+        return res.status(401).json({ error: 'unauthorized', message: 'Invalid or expired token' });
+      }
+      // One-click approve/reject link tokens carry a purpose and must
+      // never work as login tokens.
+      if (payload.purpose) {
         return res.status(401).json({ error: 'unauthorized', message: 'Invalid or expired token' });
       }
       const { rows } = await pool.query('SELECT * FROM public.users WHERE id = $1', [payload.sub]);
@@ -322,6 +336,121 @@ function createApp({ pool, jwtSecret, autoApprove }) {
     };
   }
 
+  // --- one-click approve / reject links -----------------------------------
+  // Signed, purpose-scoped JWTs (7 days) emailed to the admin on signup.
+  // Clicking needs no login; the signature is the authorization.
+  function actionToken(purpose, userId) {
+    return jwt.sign({ purpose, sub: userId }, jwtSecret, { expiresIn: '7d' });
+  }
+
+  function requestBaseUrl(req) {
+    const configured =
+      baseUrl || process.env.PUBLIC_BASE_URL || process.env.APP_BASE_URL || '';
+    if (configured) return String(configured).replace(/\/+$/, '');
+    return `${req.protocol}://${req.get('host')}`;
+  }
+
+  // Email the admin about a pending signup. Best-effort: any failure is
+  // logged and never fails the signup itself.
+  async function notifyAdminOfSignup(req, user) {
+    if (!mailer || !adminEmail) {
+      console.log(
+        '[mail] SMTP not configured; skipping signup notification ' +
+          `for ${user.email} (approve from the admin panel)`
+      );
+      return;
+    }
+    try {
+      const base = requestBaseUrl(req);
+      await mailer.sendSignupNotification({
+        to: adminEmail,
+        name: user.name,
+        email: user.email,
+        approveUrl: `${base}/admin/approve-link?token=${actionToken('approve', user.id)}`,
+        rejectUrl: `${base}/admin/reject-link?token=${actionToken('reject', user.id)}`,
+      });
+      console.log(`[mail] Signup notification sent to admin for ${user.email}`);
+    } catch (err) {
+      console.error(`[mail] Failed to send signup notification: ${err.message}`);
+    }
+  }
+
+  function linkPage(res, status, title, message) {
+    res.status(status).type('html').send(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)} — Microstock Meta</title></head>
+<body style="font-family:Arial,sans-serif;background:#f5f3ff;margin:0;padding:40px 16px">
+<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)">
+<h2 style="color:#6d28d9;margin-top:0">${escapeHtml(title)}</h2>
+<p style="color:#333;line-height:1.6">${message}</p>
+<p><a href="/" style="color:#6d28d9">Open the admin panel</a></p>
+</div></body></html>`);
+  }
+
+  // Shared handler for GET /admin/approve-link and /admin/reject-link.
+  // Registered before the authenticated admin router below.
+  async function handleActionLink(purpose, req, res, next) {
+    try {
+      const token = req.query.token ? String(req.query.token) : '';
+      let payload;
+      try {
+        payload = jwt.verify(token, jwtSecret);
+      } catch {
+        return linkPage(
+          res, 400, 'Link expired or invalid',
+          'This link is no longer valid. Please open the admin panel ' +
+            'and approve or reject the student from Pending Approvals.'
+        );
+      }
+      if (payload.purpose !== purpose || !payload.sub) {
+        return linkPage(
+          res, 400, 'Link expired or invalid',
+          'This link is no longer valid. Please open the admin panel ' +
+            'and approve or reject the student from Pending Approvals.'
+        );
+      }
+      const { rows } = await pool.query('SELECT * FROM public.users WHERE id = $1', [
+        payload.sub,
+      ]);
+      const user = rows[0];
+      if (!user) {
+        return linkPage(
+          res, 404, 'Already handled',
+          'This signup no longer exists. It may already have been rejected.'
+        );
+      }
+      const who = `<strong>${escapeHtml(user.name || user.email)}</strong> (${escapeHtml(user.email)})`;
+      if (purpose === 'approve') {
+        if (!isPending(user)) {
+          return linkPage(res, 200, 'Already approved',
+            `${who} is already approved and can log in. Nothing more to do.`);
+        }
+        await pool.query(
+          'UPDATE public.users SET approved = true, active = true WHERE id = $1',
+          [user.id]
+        );
+        return linkPage(res, 200, 'Student approved ✅',
+          `${who} has been approved and can now log in to Microstock Meta.`);
+      }
+      // reject
+      if (!isPending(user)) {
+        return linkPage(res, 200, 'Already approved',
+          `${who} is already approved, so this reject link did nothing. ` +
+            'Disable the account from the admin panel if needed.');
+      }
+      await pool.query('DELETE FROM public.users WHERE id = $1', [user.id]);
+      return linkPage(res, 200, 'Signup rejected',
+        `The pending signup for ${who} has been deleted. ` +
+          'They can sign up again later if needed.');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  app.get('/admin/approve-link', (req, res, next) => handleActionLink('approve', req, res, next));
+  app.get('/admin/reject-link', (req, res, next) => handleActionLink('reject', req, res, next));
+
   // --- health -------------------------------------------------------------
   app.get('/health', async (req, res, next) => {
     try {
@@ -398,6 +527,8 @@ function createApp({ pool, jwtSecret, autoApprove }) {
 
       if (!autoApproveSignup) {
         // Pending approval: no token until an admin approves the account.
+        // Notify the admin by email (best-effort, never fails signup).
+        await notifyAdminOfSignup(req, user);
         return res.status(201).json({ ok: true, pending: true });
       }
 
