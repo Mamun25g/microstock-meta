@@ -10,6 +10,7 @@ class ApiKeyManager {
     this.cursor = 0;
     this.mode = 'balanced';
     this.cooldownMs = Math.max(1000, Number(options && options.cooldownMs) || 60000);
+    this.overloadCooldownMs = Math.max(1000, Number(options && options.overloadCooldownMs) || 15000);
     this.now = (options && options.now) || Date.now;
   }
   setMode(mode) {
@@ -71,9 +72,15 @@ class ApiKeyManager {
     key.requests = (key.requests || 0) + 1;
     if (success && !error) key.successes = (key.successes || 0) + 1;
     else key.failures = (key.failures || 0) + 1;
-    if (error && (error.status === 429 || /rate.?limit|quota|resource_exhausted/i.test(String(error.message || '')))) {
-      key.rateLimits = (key.rateLimits || 0) + 1;
-      const until = this.now() + this.cooldownMs;
+    const message = String(error && error.message || '');
+    const rateLimited = !!error && (Number(error.status) === 429 || /rate.?limit|quota|resource_exhausted/i.test(message));
+    const overloaded = !!error && (Number(error.status) === 503 || /high demand|overloaded|temporarily unavailable|service unavailable/i.test(message));
+    if (rateLimited || overloaded) {
+      if (rateLimited) key.rateLimits = (key.rateLimits || 0) + 1;
+      // Gemini 503 high-demand responses are temporary project/model pressure,
+      // not invalid credentials. Cool the whole project briefly so fallback
+      // can move to a genuinely different project instead of retrying its keys.
+      const until = this.now() + (rateLimited ? this.cooldownMs : this.overloadCooldownMs);
       key.cooldownUntil = until;
       this.projectCooldowns.set(key.project || 'default', until);
     }
