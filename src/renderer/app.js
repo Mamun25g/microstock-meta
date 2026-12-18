@@ -9,7 +9,8 @@ const state = {
   running: false,
   nextId: 1,
   auth: null,
-  authBusy: false
+  authBusy: false,
+  lastBatchReport: null
 };
 
 function toast(msg, ms) {
@@ -504,6 +505,8 @@ async function generateItems(items) {
   $('btnPause').textContent = 'Pause';
   $('btnStop').disabled = false;
 
+  const batchStartedAt = Date.now();
+  const itemTiming = new Map();
   const prepared = new Map();
   async function providerCall(item) {
     if (!prepared.has(item.id)) prepared.set(item.id, await prepareImage(item));
@@ -520,9 +523,34 @@ async function generateItems(items) {
   const providers = { gemini: item => providerCall(item) };
   try {
     await MetaCore.processBatch(items, providers, settings, state.control, {
-      onItem: () => render(),
+      onItem: item => {
+        const timing = itemTiming.get(item.id) || {};
+        if (item.status === 'working' && !timing.startedAt) timing.startedAt = Date.now();
+        if ((item.status === 'done' || item.status === 'error') && !timing.finishedAt) timing.finishedAt = Date.now();
+        itemTiming.set(item.id, timing);
+        render();
+      },
       onProgress: () => renderCounts()
     });
+    const batchFinishedAt = Date.now();
+    state.lastBatchReport = {
+      startedAt: batchStartedAt,
+      finishedAt: batchFinishedAt,
+      durationMs: batchFinishedAt - batchStartedAt,
+      stopped: !!state.control.stopped,
+      items: items.map(item => {
+        const timing = itemTiming.get(item.id) || {};
+        return {
+          filename: item.filename,
+          status: item.status === 'done' ? 'Success' : item.status === 'error' ? 'Failed' : 'Not completed',
+          error: item.error || '',
+          startedAt: timing.startedAt || null,
+          finishedAt: timing.finishedAt || null,
+          durationMs: timing.startedAt && timing.finishedAt ? timing.finishedAt - timing.startedAt : null
+        };
+      })
+    };
+    $('btnBatchReport').disabled = false;
     const c = counts();
     const batchDone = items.filter(i => i.status === 'done').length;
     if (batchDone && state.auth && state.auth.required && state.auth.loggedIn) {
@@ -886,10 +914,76 @@ async function generateMoreKeywords(item) {
   render();
 }
 
+function batchReportText(report) {
+  const rows = report.items || [];
+  const success = rows.filter(x => x.status === 'Success').length;
+  const failed = rows.filter(x => x.status === 'Failed').length;
+  const lines = [
+    'Microstock Meta — Batch Report',
+    'Started: ' + new Date(report.startedAt).toLocaleString(),
+    'Finished: ' + new Date(report.finishedAt).toLocaleString(),
+    'Duration: ' + formatDuration(report.durationMs),
+    'Total: ' + rows.length + ' | Success: ' + success + ' | Failed: ' + failed,
+    '',
+    'Status | File | Duration | Finished | Error'
+  ];
+  rows.forEach(x => lines.push([
+    x.status, x.filename, x.durationMs == null ? '—' : formatDuration(x.durationMs),
+    x.finishedAt ? new Date(x.finishedAt).toLocaleString() : '—', x.error
+  ].join(' | ')));
+  return lines.join('\\n');
+}
+function formatDuration(ms) {
+  if (ms == null || !Number.isFinite(Number(ms))) return '—';
+  const total = Math.max(0, Math.round(Number(ms) / 1000));
+  return total >= 60 ? Math.floor(total / 60) + 'm ' + (total % 60) + 's' : total + 's';
+}
+function exportBatchReport(format) {
+  if (!state.lastBatchReport) return;
+  const r = state.lastBatchReport;
+  let content, mime, ext;
+  if (format === 'csv') {
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['Status','Filename','Duration (seconds)','Finished At','Error']];
+    (r.items || []).forEach(x => rows.push([
+      x.status, x.filename, x.durationMs == null ? '' : (x.durationMs / 1000).toFixed(2),
+      x.finishedAt ? new Date(x.finishedAt).toISOString() : '', x.error
+    ]));
+    content = rows.map(row => row.map(q).join(',')).join('\\r\\n');
+    mime = 'text/csv;charset=utf-8'; ext = 'csv';
+  } else {
+    content = batchReportText(r); mime = 'text/plain;charset=utf-8'; ext = 'txt';
+  }
+  const blob = new Blob(['\\ufeff', content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'microstock-batch-report-' + new Date(r.finishedAt).toISOString().replace(/[:.]/g, '-') + '.' + ext;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+function showBatchReport() {
+  const r = state.lastBatchReport;
+  if (!r) { toast('No batch report yet.'); return; }
+  const rows = r.items || [];
+  const success = rows.filter(x => x.status === 'Success').length;
+  const failed = rows.filter(x => x.status === 'Failed').length;
+  $('batchReportSummary').textContent = rows.length + ' files · ' + success + ' success · ' + failed + ' failed · ' + formatDuration(r.durationMs);
+  $('batchReportRows').innerHTML = rows.map(x => '<tr><td><span class="badge ' + (x.status === 'Success' ? 'done' : x.status === 'Failed' ? 'error' : 'pending') + '">' + esc(x.status) + '</span></td><td>' + esc(x.filename) + '</td><td>' + formatDuration(x.durationMs) + '</td><td>' + esc(x.finishedAt ? new Date(x.finishedAt).toLocaleTimeString() : '—') + '</td><td>' + esc(x.error) + '</td></tr>').join('');
+  $('batchReportModal').classList.remove('hidden');
+}
+
 /* ---------- events ---------- */
 function bind() {
   $('btnAddFiles').onclick = async () => addPaths(await window.api.pickFiles());
   $('btnAddFolder').onclick = async () => addPaths(await window.api.pickFolder());
+  $('btnBatchReport').onclick = showBatchReport;
+  $('btnCloseBatchReport').onclick = () => $('batchReportModal').classList.add('hidden');
+  $('btnCopyBatchReport').onclick = async () => {
+    if (!state.lastBatchReport) return;
+    try { await navigator.clipboard.writeText(batchReportText(state.lastBatchReport)); toast('Batch report copied'); }
+    catch (_) { toast('Could not copy report.'); }
+  };
+  $('btnExportBatchTxt').onclick = () => exportBatchReport('txt');
+  $('btnExportBatchCsv').onclick = () => exportBatchReport('csv');
   $('btnClearDone').onclick = () => { state.items = state.items.filter(i => i.status !== 'done'); render(); };
   $('btnClearAll').onclick = () => { if (confirm('Remove all items?')) { state.items = []; render(); } };
   $('btnGenerate').onclick = () => generateItems(state.items.filter(i => i.status === 'pending' || i.status === 'error'));
