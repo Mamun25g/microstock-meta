@@ -7,7 +7,9 @@ const state = {
   hasApiKey: false,
   control: { paused: false, stopped: false },
   running: false,
-  nextId: 1
+  nextId: 1,
+  auth: null,
+  authBusy: false
 };
 
 function toast(msg, ms) {
@@ -26,6 +28,51 @@ function setKeywordsFromText(item, text) {
   item.keywords = String(text || '').split(',').map(s => s.trim()).filter(Boolean);
 }
 
+/* ---------- account / student license ---------- */
+function authMessage(message, isError) {
+  const el = $('authMessage'); if (!el) return;
+  el.textContent = message || ''; el.className = isError ? 'auth-message error-text' : 'auth-message hint';
+}
+function renderAccountState(auth) {
+  state.auth = auth || null;
+  const status = $('accountStatus'), logout = $('btnAccountLogout');
+  if (status) { status.textContent = auth && auth.required ? (auth.loggedIn ? 'Account: ' + ((auth.user && auth.user.email) || 'Signed in') + (auth.offline ? ' · Offline' : '') : 'Account: Sign in required') : 'Account: Local mode'; status.className = 'account-status ' + (auth && auth.loggedIn ? 'ok' : ''); }
+  if (logout) logout.classList.toggle('hidden', !(auth && auth.required && auth.loggedIn));
+}
+function showAuthGate(message, isError) { $('authGate').classList.remove('hidden'); authMessage(message || 'Sign in or create a student account. Admin approval is required before use.', !!isError); }
+function hideAuthGate() { $('authGate').classList.add('hidden'); }
+function setAuthMode(mode) {
+  const signup = mode === 'signup'; $('authNameWrap').classList.toggle('hidden', !signup);
+  $('authSubmit').textContent = signup ? 'Create Account' : 'Sign In';
+  $('authModeLogin').classList.toggle('active', !signup); $('authModeSignup').classList.toggle('active', signup);
+  $('authPassword').autocomplete = signup ? 'new-password' : 'current-password';
+  authMessage(signup ? 'Create your account. It will remain pending until the administrator approves it.' : 'Sign in with your approved student account.');
+}
+async function refreshAuthStatus() {
+  try { const auth = await window.api.authStatus(); renderAccountState(auth);
+    if (auth.required && !auth.ok) showAuthGate(auth.error || 'Your account needs approval or sign-in.'); else hideAuthGate(); return auth;
+  } catch (e) { const auth = { required: true, ok: false, loggedIn: false, error: cleanErr(e.message) }; renderAccountState(auth); showAuthGate('Could not verify account status: ' + auth.error, true); return auth; }
+}
+async function submitAuth() {
+  if (state.authBusy) return;
+  const signup = !$('authNameWrap').classList.contains('hidden');
+  const req = { email: $('authEmail').value.trim(), password: $('authPassword').value };
+  if (signup) req.name = $('authName').value.trim();
+  if (!req.email || !req.password || (signup && !req.name)) { authMessage(signup ? 'Enter your name, email and password.' : 'Enter your email and password.', true); return; }
+  state.authBusy = true; $('authSubmit').disabled = true; authMessage(signup ? 'Creating account…' : 'Signing in…');
+  try { const result = signup ? await window.api.authSignup(req) : await window.api.authLogin(req); renderAccountState(result);
+    if (result.pending) authMessage(result.message || 'Registration submitted. Wait for administrator approval, then sign in.', false);
+    else if (result.ok && result.loggedIn) { hideAuthGate(); toast('Account verified'); }
+    else authMessage(result.error || 'Account could not be verified.', true);
+  } catch (e) { authMessage(cleanErr(e.message), true); }
+  finally { state.authBusy = false; $('authSubmit').disabled = false; }
+}
+async function logoutAccount() {
+  if (!confirm('Sign out of this student account on this device?')) return;
+  try { const r = await window.api.authLogout(); renderAccountState(r); showAuthGate('You have signed out. Sign in again to continue.'); }
+  catch (e) { toast('Sign out failed: ' + cleanErr(e.message), 7000); }
+}
+
 /* ---------- settings ---------- */
 async function loadSettings() {
   let r;
@@ -33,6 +80,7 @@ async function loadSettings() {
   catch (_) { r = { settings: {}, hasApiKey: false, keyMasked: '', encryptionAvailable: false }; }
   state.settings = MetaCore.sanitizeSettings(r.settings);
   state.hasApiKey = r.hasApiKey;
+  $('setAccountServerUrl').value = state.settings.accountServerUrl || '';
   $('setGeminiModel').value = state.settings.geminiModel;
   $('setConcurrency').value = MetaCore.clampConcurrency(state.settings.concurrency);
   $('setRpm').value = MetaCore.clampRequestsPerMinute(state.settings.requestsPerMinute);
@@ -74,6 +122,7 @@ async function loadSettings() {
 }
 function collectSettings() {
   return {
+    accountServerUrl: $('setAccountServerUrl').value.trim(),
     geminiModel: $('setGeminiModel').value.trim() || MetaCore.DEFAULTS.geminiModel,
     concurrency: MetaCore.clampConcurrency($('setConcurrency').value),
     requestsPerMinute: MetaCore.clampRequestsPerMinute($('setRpm').value),
@@ -475,6 +524,10 @@ async function generateItems(items) {
       onProgress: () => renderCounts()
     });
     const c = counts();
+    const batchDone = items.filter(i => i.status === 'done').length;
+    if (batchDone && state.auth && state.auth.required && state.auth.loggedIn) {
+      try { await window.api.authUsage(batchDone); } catch (_) { /* usage reporting must not interrupt generation */ }
+    }
     toast(state.control.stopped ? 'Batch stopped.' : `Batch finished. Done ${c.done}, failed ${c.error}.`);
     if (!state.control.stopped) {
       const folder = settings.embedOutputFolder ||
@@ -929,6 +982,12 @@ function bind() {
   $('btnSaveProject').onclick = saveProject;
   $('btnLoadProject').onclick = loadProject;
   $('btnSettings').onclick = () => $('settingsModal').classList.remove('hidden');
+  $('authModeLogin').onclick = () => setAuthMode('login');
+  $('authModeSignup').onclick = () => setAuthMode('signup');
+  $('authSubmit').onclick = submitAuth;
+  $('authPassword').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+  $('authEmail').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+  $('btnAccountLogout').onclick = logoutAccount;
   $('btnCloseSettings').onclick = () => $('settingsModal').classList.add('hidden');
   $('btnSaveSettings').onclick = async () => {
     await saveSettings();
@@ -1057,5 +1116,6 @@ function bindUpdates() {
 
 bind();
 bindUpdates();
-loadSettings().then(() => offerRestore());
+loadSettings().then(async () => { await refreshAuthStatus(); await offerRestore(); })
+  .catch(e => toast('Settings could not be loaded: ' + cleanErr(e.message), 8000));
 render();
