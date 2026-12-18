@@ -19,6 +19,11 @@
 //
 // If neither is configured, mail is disabled and the server works exactly
 // as before (signups just stay pending for admin-panel approval).
+//
+// Password-reset emails go to the STUDENT's own address. Note: Resend's
+// shared test sender (onboarding@resend.dev) can only send to the email
+// the Resend account was created with, so reset emails to students need
+// a verified domain in Resend + MAIL_FROM set to an address on it.
 
 function escapeHtml(value) {
   return String(value == null ? '' : value)
@@ -67,7 +72,39 @@ function buildSignupMessage({ to, name, email, approveUrl, rejectUrl }) {
   return { to, subject, text, html };
 }
 
-// Returns a mailer object { provider, sendSignupNotification } or null
+
+function buildResetMessage({ to, name, resetUrl }) {
+  const safeName = escapeHtml(name || 'there');
+  const subject = 'Microstock Meta: reset your password';
+  const text = [
+    `Hi ${name || 'there'},`,
+    '',
+    'Someone asked to reset the password for your Microstock Meta account.',
+    'Open this link to choose a new password (valid for 1 hour):',
+    resetUrl,
+    '',
+    'If you did not ask for this, ignore this email — your password',
+    'stays the same.',
+  ].join('\n');
+  const html = `
+      <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;color:#222">
+        <h2 style="color:#6d28d9">Reset your Microstock Meta password</h2>
+        <p>Hi ${safeName},</p>
+        <p>Someone asked to reset the password for your Microstock Meta
+        account. Click the button below to choose a new password.
+        The link is valid for <strong>1 hour</strong>.</p>
+        <p style="margin:24px 0">
+          <a href="${escapeHtml(resetUrl)}"
+             style="background:#6d28d9;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Choose a new password</a>
+        </p>
+        <p style="color:#666;font-size:13px">If you did not ask for this,
+        ignore this email — your password stays the same.</p>
+      </div>`;
+  return { to, subject, text, html };
+}
+
+// Returns a mailer object { provider, sendSignupNotification,
+// sendPasswordReset } or null
 // when email is not configured. `transport` (SMTP) and `fetchImpl`
 // (Resend) can be injected in tests.
 function createMailer(env = process.env, transport, fetchImpl) {
@@ -79,8 +116,7 @@ function createMailer(env = process.env, transport, fetchImpl) {
       'Microstock Meta <onboarding@resend.dev>';
     const doFetch = fetchImpl || globalThis.fetch;
 
-    async function sendSignupNotification(details) {
-      const msg = buildSignupMessage(details);
+    async function sendMessage(msg) {
       const res = await doFetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -110,7 +146,11 @@ function createMailer(env = process.env, transport, fetchImpl) {
       }
     }
 
-    return { provider: 'resend', sendSignupNotification };
+    return {
+      provider: 'resend',
+      sendSignupNotification: (details) => sendMessage(buildSignupMessage(details)),
+      sendPasswordReset: (details) => sendMessage(buildResetMessage(details)),
+    };
   }
 
   const host = env.SMTP_HOST && String(env.SMTP_HOST).trim();
@@ -140,12 +180,15 @@ function createMailer(env = process.env, transport, fetchImpl) {
     return transporter;
   }
 
-  async function sendSignupNotification(details) {
-    const msg = buildSignupMessage(details);
+  async function sendMessage(msg) {
     await getTransporter().sendMail({ from, ...msg });
   }
 
-  return { provider: 'smtp', sendSignupNotification };
+  return {
+    provider: 'smtp',
+    sendSignupNotification: (details) => sendMessage(buildSignupMessage(details)),
+    sendPasswordReset: (details) => sendMessage(buildResetMessage(details)),
+  };
 }
 
-module.exports = { createMailer, escapeHtml };
+module.exports = { createMailer, escapeHtml, buildSignupMessage, buildResetMessage };

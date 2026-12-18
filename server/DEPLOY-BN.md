@@ -257,3 +257,12 @@ Email: signup notifications ON via resend (admin gets one-click approve/reject l
   থেকে এক ক্লিকে আবার চালু (Restore) করা যায়।
 - ইউজার অনেক বেড়ে গেলে পরে Render-এর পেইড প্ল্যানে (ঘুম ছাড়া) ওঠা যাবে,
   কোড বদলাতে হবে না।
+
+> **Forgot Password (v0.9.2) সতর্কতা:** ছাত্র Password ভুললে Reset
+> Email যাবে **ছাত্রের নিজের Email-এ**। Resend-এর ফ্রি টেস্ট প্রেরক
+> (`onboarding@resend.dev`) শুধু নিজের (Admin) ঠিকানায় পাঠাতে পারে,
+> তাই ছাত্রদের Reset Email পাঠাতে হলে Resend-এ **নিজের Domain Verify**
+> করে `MAIL_FROM`-এ সেই Domain-এর ঠিকানা বসাতে হবে
+> (যেমন `Microstock Meta <no-reply@yourdomain.com>`)। Domain Verify না
+> করা পর্যন্ত Approve Email আগের মতোই আসবে, কিন্তু ছাত্রের Reset Email
+> যাবে না — তখন Admin Panel থেকে Password বদলে দিতে হবে।

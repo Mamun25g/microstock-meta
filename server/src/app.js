@@ -214,6 +214,8 @@ function createApp({ pool, jwtSecret, autoApprove, mailer, adminEmail, baseUrl }
   app.set('trust proxy', 1);
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
+  // The password-reset page is a plain HTML form.
+  app.use(express.urlencoded({ extended: false, limit: '16kb' }));
 
   // --- auth middleware: verify JWT, then load the fresh user row so that
   // disabling / expiring an account takes effect immediately. -------------
@@ -339,8 +341,10 @@ function createApp({ pool, jwtSecret, autoApprove, mailer, adminEmail, baseUrl }
   // --- one-click approve / reject links -----------------------------------
   // Signed, purpose-scoped JWTs (7 days) emailed to the admin on signup.
   // Clicking needs no login; the signature is the authorization.
-  function actionToken(purpose, userId) {
-    return jwt.sign({ purpose, sub: userId }, jwtSecret, { expiresIn: '7d' });
+  function actionToken(purpose, userId, expiresIn) {
+    return jwt.sign({ purpose, sub: userId }, jwtSecret, {
+      expiresIn: expiresIn || '7d',
+    });
   }
 
   function requestBaseUrl(req) {
@@ -375,7 +379,7 @@ function createApp({ pool, jwtSecret, autoApprove, mailer, adminEmail, baseUrl }
     }
   }
 
-  function linkPage(res, status, title, message) {
+  function linkPage(res, status, title, message, footerHtml) {
     res.status(status).type('html').send(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -384,7 +388,9 @@ function createApp({ pool, jwtSecret, autoApprove, mailer, adminEmail, baseUrl }
 <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)">
 <h2 style="color:#6d28d9;margin-top:0">${escapeHtml(title)}</h2>
 <p style="color:#333;line-height:1.6">${message}</p>
-<p><a href="/" style="color:#6d28d9">Open the admin panel</a></p>
+${footerHtml === undefined
+  ? '<p><a href="/" style="color:#6d28d9">Open the admin panel</a></p>'
+  : footerHtml}
 </div></body></html>`);
   }
 
@@ -447,6 +453,154 @@ function createApp({ pool, jwtSecret, autoApprove, mailer, adminEmail, baseUrl }
       next(err);
     }
   }
+
+
+  // --- forgot / reset password -------------------------------------------
+  // POST /auth/forgot-password always answers ok (no account probing):
+  // if the email exists, a signed reset link (purpose=reset, 1 hour) is
+  // emailed to the student. GET /auth/reset-password shows an English
+  // form; POST sets the new bcrypt hash. Existing login tokens are
+  // stateless JWTs and stay valid until they expire (simple by design);
+  // the student just signs in with the new password.
+  const FORGOT_OK = {
+    ok: true,
+    message:
+      'If an account with that email exists, a password reset link ' +
+      'has been sent. Please check your inbox (and spam folder).',
+  };
+
+  app.post('/auth/forgot-password', async (req, res, next) => {
+    try {
+      const email = String((req.body && req.body.email) || '')
+        .trim()
+        .toLowerCase();
+      if (email && email.length <= 254 && EMAIL_RE.test(email)) {
+        const { rows } = await pool.query(
+          'SELECT * FROM public.users WHERE email = $1',
+          [email]
+        );
+        const user = rows[0];
+        if (user) {
+          if (mailer && typeof mailer.sendPasswordReset === 'function') {
+            try {
+              const base = requestBaseUrl(req);
+              await mailer.sendPasswordReset({
+                to: user.email,
+                name: user.name,
+                resetUrl:
+                  `${base}/auth/reset-password?token=` +
+                  actionToken('reset', user.id, '1h'),
+              });
+              console.log(`[mail] Password reset email sent for ${user.email}`);
+            } catch (err) {
+              console.error(
+                `[mail] Failed to send password reset email: ${err.message}`
+              );
+            }
+          } else {
+            console.log(
+              '[mail] Email not configured; cannot send password reset ' +
+                `for ${user.email} (admin can reset it from the panel)`
+            );
+          }
+        }
+      }
+      return res.json(FORGOT_OK);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  function verifyResetToken(token) {
+    try {
+      const payload = jwt.verify(String(token || ''), jwtSecret);
+      if (payload.purpose !== 'reset' || !payload.sub) return null;
+      return payload;
+    } catch {
+      return null;
+    }
+  }
+
+  function resetPage(res, status, token, errorMsg) {
+    res.status(status).type('html').send(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reset password — Microstock Meta</title></head>
+<body style="font-family:Arial,sans-serif;background:#f5f3ff;margin:0;padding:40px 16px">
+<div style="max-width:420px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;box-shadow:0 4px 24px rgba(0,0,0,.08)">
+<h2 style="color:#6d28d9;margin-top:0;text-align:center">Choose a new password</h2>
+${errorMsg ? `<p style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:10px 12px">${escapeHtml(errorMsg)}</p>` : ''}
+<form method="POST" action="/auth/reset-password">
+<input type="hidden" name="token" value="${escapeHtml(token)}">
+<p><label>New password<br>
+<input type="password" name="password" required minlength="6"
+  autocomplete="new-password" placeholder="At least 6 characters"
+  style="width:100%;box-sizing:border-box;padding:11px;margin-top:6px;border:1px solid #ddd;border-radius:8px"></label></p>
+<p><label>Type it again<br>
+<input type="password" name="confirm" required minlength="6"
+  autocomplete="new-password" placeholder="Same password again"
+  style="width:100%;box-sizing:border-box;padding:11px;margin-top:6px;border:1px solid #ddd;border-radius:8px"></label></p>
+<p><button type="submit"
+  style="width:100%;background:#6d28d9;color:#fff;border:0;padding:13px;border-radius:8px;font-size:15px;font-weight:bold;cursor:pointer">Save new password</button></p>
+</form>
+<p style="color:#666;font-size:13px;text-align:center">After saving, open
+Microstock Meta and sign in with your new password.</p>
+</div></body></html>`);
+  }
+
+  const RESET_LINK_INVALID =
+    'This password reset link is no longer valid (links work for 1 hour). ' +
+    'Please open Microstock Meta, tap "Forgot password?" and ask for a new link.';
+
+  app.get('/auth/reset-password', (req, res) => {
+    const token = req.query.token ? String(req.query.token) : '';
+    if (!verifyResetToken(token)) {
+      return linkPage(res, 400, 'Link expired or invalid', RESET_LINK_INVALID, '');
+    }
+    return resetPage(res, 200, token, '');
+  });
+
+  app.post('/auth/reset-password', async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const token = body.token ? String(body.token) : '';
+      const payload = verifyResetToken(token);
+      if (!payload) {
+        return linkPage(res, 400, 'Link expired or invalid', RESET_LINK_INVALID, '');
+      }
+      const password = body.password ? String(body.password) : '';
+      const confirm = body.confirm ? String(body.confirm) : '';
+      if (!password || password.length < 6) {
+        return resetPage(res, 400, token,
+          'Password must be at least 6 characters. Please try again.');
+      }
+      if (confirm && confirm !== password) {
+        return resetPage(res, 400, token,
+          'The two passwords do not match. Please type the same password twice.');
+      }
+      const { rows } = await pool.query(
+        'SELECT id FROM public.users WHERE id = $1',
+        [payload.sub]
+      );
+      if (rows.length === 0) {
+        return linkPage(res, 404, 'Account not found',
+          'This account no longer exists. Please contact the administrator.', '');
+      }
+      const hash = await bcrypt.hash(password, 10);
+      await pool.query(
+        'UPDATE public.users SET password_hash = $1 WHERE id = $2',
+        [hash, payload.sub]
+      );
+      return linkPage(
+        res, 200, 'Password changed ✅',
+        'Your new password is saved. Open Microstock Meta and sign in ' +
+          'with your email and the new password.',
+        ''
+      );
+    } catch (err) {
+      next(err);
+    }
+  });
 
   app.get('/admin/approve-link', (req, res, next) => handleActionLink('approve', req, res, next));
   app.get('/admin/reject-link', (req, res, next) => handleActionLink('reject', req, res, next));

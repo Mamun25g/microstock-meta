@@ -1114,3 +1114,182 @@ test('Resend mailer honours MAIL_FROM and throws on API error', async () => {
     /Resend API error 403/
   );
 });
+
+// ---------------------------------------------------------------------------
+// Forgot / reset password
+// ---------------------------------------------------------------------------
+
+test('forgot-password emails reset link; reset form changes password', async () => {
+  const sent = [];
+  const { srv, base: b } = await startMailApp({
+    sendSignupNotification: async () => {},
+    sendPasswordReset: async (msg) => { sent.push(msg); },
+  });
+  try {
+    await reqAt(b, 'POST', '/auth/signup', {
+      name: 'Forgetful Student', email: 'forget@test.local', password: 'old-pass-1',
+    });
+    // Approve via admin login so we can test login with new password.
+    const admin = await reqAt(b, 'POST', '/auth/login', {
+      email: 'boss@test.local', password: 'boss-pass-123', machine_id: 'boss-m',
+    });
+    const users = await reqAt(b, 'GET', '/admin/users', undefined, admin.data.token);
+    const stu = users.data.users.find((u) => u.email === 'forget@test.local');
+    await reqAt(b, 'POST', `/admin/users/${stu.id}/approve`, {}, admin.data.token);
+
+    const forgot = await reqAt(b, 'POST', '/auth/forgot-password', {
+      email: 'Forget@Test.local',
+    });
+    assert.equal(forgot.status, 200);
+    assert.equal(forgot.data.ok, true);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'forget@test.local');
+    assert.match(sent[0].resetUrl, /\/auth\/reset-password\?token=.+/);
+    const token = new URL(sent[0].resetUrl).searchParams.get('token');
+    const payload = jwtForTest.verify(token, 'mail-test-secret');
+    assert.equal(payload.purpose, 'reset');
+    assert.ok(payload.exp - payload.iat <= 3600 && payload.exp - payload.iat > 3500);
+
+    // Reset token must not work as a Bearer login token.
+    const misuse = await reqAt(b, 'GET', '/admin/users', undefined, token);
+    assert.equal(misuse.status, 401);
+
+    // GET shows the English form.
+    const page = await reqAt(b, 'GET', '/auth/reset-password?token=' + token);
+    assert.equal(page.status, 200);
+    assert.match(page.text, /Choose a new password/);
+    assert.match(page.text, /name="password"/);
+
+    // Mismatched confirm re-renders the form with an error.
+    const form = new URLSearchParams({ token, password: 'new-pass-2', confirm: 'nope-nope' });
+    const bad = await fetch(b + '/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+    assert.equal(bad.status, 400);
+    assert.match(await bad.text(), /do not match/);
+
+    // Correct form POST changes the password.
+    const good = new URLSearchParams({ token, password: 'new-pass-2', confirm: 'new-pass-2' });
+    const done = await fetch(b + '/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: good.toString(),
+    });
+    assert.equal(done.status, 200);
+    assert.match(await done.text(), /Password changed/);
+
+    const oldLogin = await reqAt(b, 'POST', '/auth/login', {
+      email: 'forget@test.local', password: 'old-pass-1', machine_id: 'm1',
+    });
+    assert.equal(oldLogin.status, 401);
+    const newLogin = await reqAt(b, 'POST', '/auth/login', {
+      email: 'forget@test.local', password: 'new-pass-2', machine_id: 'm1',
+    });
+    assert.equal(newLogin.status, 200);
+    assert.ok(newLogin.data.token);
+  } finally {
+    srv.close();
+  }
+});
+
+test('forgot-password never reveals whether an account exists', async () => {
+  const sent = [];
+  const { srv, base: b } = await startMailApp({
+    sendSignupNotification: async () => {},
+    sendPasswordReset: async (msg) => { sent.push(msg); },
+  });
+  try {
+    for (const email of ['nobody@test.local', 'not-an-email', '', undefined]) {
+      const r = await reqAt(b, 'POST', '/auth/forgot-password', { email });
+      assert.equal(r.status, 200);
+      assert.equal(r.data.ok, true);
+      assert.match(r.data.message, /If an account with that email exists/);
+    }
+    assert.equal(sent.length, 0);
+  } finally {
+    srv.close();
+  }
+
+  // No mailer configured: still ok, no crash.
+  const noMail = await startMailApp(null);
+  try {
+    await reqAt(noMail.base, 'POST', '/auth/signup', {
+      name: 'No Mail Reset', email: 'nomailreset@test.local', password: 'student-pass',
+    });
+    const r = await reqAt(noMail.base, 'POST', '/auth/forgot-password', {
+      email: 'nomailreset@test.local',
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.ok, true);
+  } finally {
+    noMail.srv.close();
+  }
+});
+
+test('reset-password rejects expired, tampered and wrong-purpose tokens', async () => {
+  const { srv, base: b, pool: p } = await startMailApp({
+    sendSignupNotification: async () => {},
+    sendPasswordReset: async () => {},
+  });
+  try {
+    await reqAt(b, 'POST', '/auth/signup', {
+      name: 'Reset Expiry', email: 'resetexpiry@test.local', password: 'student-pass',
+    });
+    const { rows } = await p.query(
+      "SELECT id FROM public.users WHERE email = 'resetexpiry@test.local'"
+    );
+    const uid = rows[0].id;
+    const expired = jwtForTest.sign(
+      { purpose: 'reset', sub: uid }, 'mail-test-secret', { expiresIn: '-1s' }
+    );
+    const wrongPurpose = jwtForTest.sign(
+      { purpose: 'approve', sub: uid }, 'mail-test-secret', { expiresIn: '1h' }
+    );
+    for (const token of [expired, wrongPurpose, 'garbage', '']) {
+      const page = await reqAt(b, 'GET', '/auth/reset-password?token=' + token);
+      assert.equal(page.status, 400);
+      assert.match(page.text, /expired or invalid/i);
+      const post = await reqAt(b, 'POST', '/auth/reset-password', {
+        token, password: 'brand-new-pass', confirm: 'brand-new-pass',
+      });
+      assert.equal(post.status, 400);
+    }
+    // Short password with a valid token is refused, password unchanged.
+    const valid = jwtForTest.sign(
+      { purpose: 'reset', sub: uid }, 'mail-test-secret', { expiresIn: '1h' }
+    );
+    const short = await reqAt(b, 'POST', '/auth/reset-password', {
+      token: valid, password: '123', confirm: '123',
+    });
+    assert.equal(short.status, 400);
+    assert.match(short.text, /at least 6 characters/);
+  } finally {
+    srv.close();
+  }
+});
+
+test('Resend mailer sends password reset email to the student', async () => {
+  const { createMailer } = require('../src/mailer');
+  const calls = [];
+  const mailer = createMailer(
+    { RESEND_API_KEY: 're_test_key' },
+    null,
+    async (url, opts) => {
+      calls.push({ url, opts });
+      return { ok: true, status: 200, json: async () => ({ id: 'x' }) };
+    }
+  );
+  await mailer.sendPasswordReset({
+    to: 'student@test.local',
+    name: 'Stu <Dent>',
+    resetUrl: 'https://example.com/auth/reset-password?token=<redacted>',
+  });
+  assert.equal(calls.length, 1);
+  const body = JSON.parse(calls[0].opts.body);
+  assert.deepEqual(body.to, ['student@test.local']);
+  assert.match(body.subject, /reset your password/i);
+  assert.match(body.text, /reset-password/);
+  assert.match(body.html, /Stu &lt;Dent&gt;/);
+});
