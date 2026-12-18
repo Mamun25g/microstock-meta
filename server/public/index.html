@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Microstock Meta — Admin Panel</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         margin: 0; background: #f4f6f8; color: #1c2733; }
+  header { background: #16222e; color: #fff; padding: 14px 20px;
+           display: flex; justify-content: space-between; align-items: center; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  main { max-width: 1100px; margin: 24px auto; padding: 0 16px 40px; }
+  .card { background: #fff; border: 1px solid #dde3e8; border-radius: 10px;
+          padding: 18px; margin-bottom: 18px; }
+  .card h2 { margin: 0 0 14px; font-size: 16px; }
+  label { display: block; font-size: 13px; color: #54616e; margin: 10px 0 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid #c9d2da;
+                  border-radius: 7px; font-size: 14px; background: #fff; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  button { background: #1463d8; color: #fff; border: 0; border-radius: 7px;
+           padding: 9px 16px; font-size: 14px; cursor: pointer; }
+  button:hover { background: #0f52b5; }
+  button.ghost { background: #eef2f6; color: #1c2733; }
+  button.ghost:hover { background: #e0e7ee; }
+  button.danger { background: #d83a34; }
+  button.danger:hover { background: #b92e29; }
+  button.small { padding: 5px 10px; font-size: 12.5px; margin: 2px 2px 2px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid #e6ebef;
+           vertical-align: top; }
+  th { color: #54616e; font-weight: 600; font-size: 12.5px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 20px;
+           font-size: 11.5px; font-weight: 600; }
+  .badge.on { background: #dff3e4; color: #146c2e; }
+  .badge.off { background: #fbe3e1; color: #a1261f; }
+  .badge.exp { background: #fdf0d5; color: #8a5d00; }
+  .badge.pend { background: #fdf0d5; color: #8a5d00; border: 1px solid #e8c96a; }
+  button.ok { background: #1d9e4b; }
+  button.ok:hover { background: #17853e; }
+  .filters { margin: 0 0 12px; }
+  .filters button { margin-right: 6px; }
+  #pendingCard { border-color: #e8c96a; background: #fffdf4; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat { background: #f7fafc; border: 1px solid #e2e9ef; border-radius: 9px; padding: 12px; }
+  .stat .n { font-size: 24px; font-weight: 700; }
+  .stat .t { font-size: 12.5px; color: #54616e; }
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 140px;
+           border-bottom: 1px solid #dde3e8; margin-top: 6px; }
+  .chart .bar { flex: 1 1 0; min-width: 3px; min-height: 2px;
+                background: #1463d8; border-radius: 3px 3px 0 0; }
+  .chart .bar.zero { background: #d7dfe7; }
+  .chart-axis { display: flex; justify-content: space-between;
+                font-size: 12px; color: #7a8794; margin-top: 5px; }
+  #msg { display: none; padding: 11px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
+  #msg.ok { display: block; background: #dff3e4; color: #146c2e; }
+  #msg.err { display: block; background: #fbe3e1; color: #a1261f; }
+  .hidden { display: none !important; }
+  .muted { color: #7a8794; font-size: 12.5px; }
+  #loginCard { max-width: 400px; margin: 60px auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Microstock Meta — Admin Panel</h1>
+  <button id="logoutBtn" class="ghost small hidden">Log out</button>
+</header>
+
+<main>
+  <div id="msg"></div>
+
+  <!-- Login -->
+  <section id="loginCard" class="card hidden">
+    <h2>Admin Login</h2>
+    <label for="loginEmail">Email</label>
+    <input id="loginEmail" type="email" autocomplete="username" placeholder="admin@example.com" />
+    <label for="loginPassword">Password</label>
+    <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Password" />
+    <p style="margin-top:16px"><button id="loginBtn" style="width:100%">Log in</button></p>
+  </section>
+
+  <!-- Dashboard -->
+  <div id="dashboard" class="hidden">
+    <section class="card">
+      <h2>Overview</h2>
+      <div class="stats">
+        <div class="stat"><div class="n" id="stUsers">–</div><div class="t">Total users</div></div>
+        <div class="stat"><div class="n" id="stActive">–</div><div class="t">Active users</div></div>
+        <div class="stat"><div class="n" id="stPending">–</div><div class="t">Pending approvals</div></div>
+        <div class="stat"><div class="n" id="stDevices">–</div><div class="t">Registered devices</div></div>
+        <div class="stat"><div class="n" id="stToday">–</div><div class="t">Usage today</div></div>
+        <div class="stat"><div class="n" id="st7d">–</div><div class="t">Usage last 7 days</div></div>
+        <div class="stat"><div class="n" id="st30d">–</div><div class="t">Usage last 30 days</div></div>
+        <div class="stat"><div class="n" id="stTotal">–</div><div class="t">Usage total</div></div>
+      </div>
+    </section>
+
+    <section id="pendingCard" class="card hidden">
+      <h2>Pending Approvals <span class="badge pend" id="pendingCount">0</span></h2>
+      <p class="muted" style="margin-top:-6px">These people signed up from the app and
+        cannot log in until you approve them. Reject deletes the account
+        (the email can sign up again later).</p>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr><th>User</th><th>Signed up</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="pendingBody"></tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Student Usage Report</h2>
+      <p class="muted" style="margin-top:-6px">Daily usage, last 30 days
+        <span id="chartMax"></span></p>
+      <div class="chart" id="dailyChart"></div>
+      <div class="chart-axis">
+        <span id="chartFrom"></span><span id="chartTo"></span>
+      </div>
+      <p class="muted hidden" id="chartEmpty">No usage in the last 30 days.</p>
+      <h2 style="margin-top:20px">Top Students</h2>
+      <p class="muted" style="margin-top:-6px">Ranked by usage in the last 30 days.</p>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>Student</th><th>Today</th><th>Last 7 days</th>
+            <th>Last 30 days</th><th>Total</th><th>Last active</th>
+          </tr>
+        </thead>
+        <tbody id="topUsersBody"></tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Create User</h2>
+      <div class="row">
+        <div><label>Email *</label><input id="newEmail" type="email" placeholder="student@example.com" /></div>
+        <div><label>Password *</label><input id="newPassword" type="text" placeholder="Set a password" /></div>
+        <div><label>Name</label><input id="newName" type="text" placeholder="Full name" /></div>
+        <div><label>Device limit</label><input id="newLimit" type="number" min="0" value="1" /></div>
+        <div><label>Expires on (empty = never)</label><input id="newExpiry" type="date" /></div>
+      </div>
+      <p style="margin-top:14px"><button id="createBtn">Create user</button></p>
+    </section>
+
+    <section id="editCard" class="card hidden">
+      <h2>Edit User — <span id="editEmail"></span></h2>
+      <input id="editId" type="hidden" />
+      <div class="row">
+        <div><label>Name</label><input id="editName" type="text" /></div>
+        <div><label>Device limit</label><input id="editLimit" type="number" min="0" /></div>
+        <div><label>Expires on (empty = never)</label><input id="editExpiry" type="date" /></div>
+        <div><label>New password (empty = keep old)</label><input id="editPassword" type="text" placeholder="Leave empty to keep" /></div>
+      </div>
+      <p style="margin-top:14px">
+        <button id="saveEditBtn">Save changes</button>
+        <button id="cancelEditBtn" class="ghost">Cancel</button>
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Users <button id="refreshBtn" class="ghost small" style="float:right">Refresh</button></h2>
+      <p class="filters">
+        <button class="small" data-filter="all">All</button>
+        <button class="ghost small" data-filter="pending">Pending</button>
+        <button class="ghost small" data-filter="active">Active</button>
+        <button class="ghost small" data-filter="disabled">Disabled</button>
+      </p>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>User</th><th>Role</th><th>Status</th><th>Devices</th>
+            <th>Usage<br/>today / 7d / 30d / total</th><th>Expires</th><th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="usersBody"></tbody>
+      </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(function () {
+  var token = localStorage.getItem('mm_admin_token') || '';
+
+  // Stable machine id for this browser, so admin logins reuse one device slot.
+  var machineId = localStorage.getItem('mm_admin_machine');
+  if (!machineId) {
+    machineId = 'admin-panel-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    localStorage.setItem('mm_admin_machine', machineId);
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var userFilter = 'all';
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function showMsg(text, ok) {
+    var m = $('msg');
+    m.textContent = text;
+    m.className = ok ? 'ok' : 'err';
+    if (ok) setTimeout(function () { m.className = ''; m.style.display = 'none'; }, 4000);
+    m.style.display = 'block';
+  }
+
+  function api(path, options) {
+    options = options || {};
+    options.headers = Object.assign(
+      { 'Content-Type': 'application/json' },
+      token ? { Authorization: 'Bearer ' + token } : {},
+      options.headers || {}
+    );
+    return fetch(path, options).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error(data.message || ('Request failed (' + res.status + ')'));
+        return data;
+      });
+    });
+  }
+
+  function dateInputToIso(value) {
+    if (!value) return null;
+    // Expire at the end of that day, Bangladesh time.
+    return new Date(value + 'T23:59:59+06:00').toISOString();
+  }
+  function isoToDateInput(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    // Show the date in Bangladesh time.
+    var parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(d);
+    return parts;
+  }
+  function fmtDate(iso) {
+    if (!iso) return 'Never';
+    return new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka' });
+  }
+  // Format a YYYY-MM-DD day string without timezone shifting.
+  function fmtDay(day) {
+    if (!day) return '—';
+    var p = String(day).slice(0, 10).split('-');
+    if (p.length !== 3) return String(day);
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return Number(p[2]) + ' ' + (months[Number(p[1]) - 1] || p[1]) + ' ' + p[0];
+  }
+  // Report fields may be missing on an older server: default to 0.
+  function num(v) { return v == null || isNaN(Number(v)) ? 0 : Number(v); }
+
+  function setLoggedIn(loggedIn) {
+    $('loginCard').classList.toggle('hidden', loggedIn);
+    $('dashboard').classList.toggle('hidden', !loggedIn);
+    $('logoutBtn').classList.toggle('hidden', !loggedIn);
+  }
+
+  function loadAll() {
+    return Promise.all([api('/admin/stats'), api('/admin/users')])
+      .then(function (results) {
+        var stats = results[0], users = results[1].users;
+        $('stUsers').textContent = stats.users;
+        $('stActive').textContent = stats.active_users;
+        $('stPending').textContent =
+          stats.pending_users != null
+            ? stats.pending_users
+            : users.filter(function (u) { return u.pending; }).length;
+        $('stDevices').textContent = stats.devices;
+        $('stToday').textContent = num(stats.usage_today);
+        $('st7d').textContent = num(stats.usage_7d);
+        $('st30d').textContent = num(stats.usage_30d);
+        $('stTotal').textContent = num(stats.usage_total);
+        renderUsageReport(stats);
+        renderUsers(users);
+      })
+      .catch(function (err) {
+        if (/token|unauthorized|admin/i.test(err.message)) {
+          token = ''; localStorage.removeItem('mm_admin_token'); setLoggedIn(false);
+        }
+        showMsg(err.message, false);
+      });
+  }
+
+  function renderUsageReport(stats) {
+    // Daily bar chart (pure CSS bars). Missing/empty data on an older
+    // server just renders the empty state instead of breaking the page.
+    var daily = Array.isArray(stats.daily) ? stats.daily : [];
+    var max = daily.reduce(function (m, d) { return Math.max(m, num(d && d.total)); }, 0);
+    $('dailyChart').innerHTML = daily.map(function (d) {
+      var total = num(d && d.total);
+      var pct = max > 0 ? Math.max(1, Math.round((total / max) * 100)) : 0;
+      return '<div class="bar' + (total === 0 ? ' zero' : '') + '"' +
+        ' style="height:' + pct + '%"' +
+        ' title="' + esc(fmtDay(d && d.date)) + ': ' + total + '"></div>';
+    }).join('');
+    $('chartFrom').textContent = daily.length ? fmtDay(daily[0].date) : '';
+    $('chartTo').textContent = daily.length ? fmtDay(daily[daily.length - 1].date) : '';
+    $('chartMax').textContent = max > 0 ? '(busiest day: ' + max + ')' : '';
+    $('chartEmpty').classList.toggle('hidden', max > 0);
+
+    var top = Array.isArray(stats.top_users) ? stats.top_users : [];
+    $('topUsersBody').innerHTML = top.map(function (u, i) {
+      return '<tr>' +
+        '<td>' + (i + 1) + '</td>' +
+        '<td><strong>' + esc(u.name || '—') + '</strong><br><span class="muted">' + esc(u.email) + '</span></td>' +
+        '<td>' + num(u.usage_today) + '</td>' +
+        '<td>' + num(u.usage_7d) + '</td>' +
+        '<td>' + num(u.usage_30d) + '</td>' +
+        '<td>' + num(u.usage_total) + '</td>' +
+        '<td>' + fmtDay(u.last_active_date) + '</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="muted">No usage yet.</td></tr>';
+  }
+
+  function renderPending(users) {
+    var pending = users.filter(function (u) { return u.pending; });
+    $('pendingCard').classList.toggle('hidden', pending.length === 0);
+    $('pendingCount').textContent = pending.length;
+    $('pendingBody').innerHTML = pending.map(function (u) {
+      return '<tr>' +
+        '<td><strong>' + esc(u.name || '—') + '</strong><br><span class="muted">' + esc(u.email) + '</span></td>' +
+        '<td>' + fmtDate(u.created_at) + '</td>' +
+        '<td>' +
+          '<button class="ok small" data-act="approve" data-id="' + u.id + '">Approve</button>' +
+          '<button class="danger small" data-act="reject" data-id="' + u.id + '">Reject</button>' +
+        '</td></tr>';
+    }).join('');
+  }
+
+  function renderUsers(users) {
+    renderPending(users);
+    var now = Date.now();
+    var shown = users.filter(function (u) {
+      if (userFilter === 'pending') return u.pending;
+      if (userFilter === 'active') return u.active && !u.pending;
+      if (userFilter === 'disabled') return !u.active && !u.pending;
+      return true;
+    });
+    $('usersBody').innerHTML = shown.map(function (u) {
+      var expired = u.expires_at && new Date(u.expires_at).getTime() <= now;
+      var status = u.pending
+        ? '<span class="badge pend">Pending approval</span>'
+        : !u.active
+          ? '<span class="badge off">Disabled</span>'
+          : expired
+            ? '<span class="badge exp">Expired</span>'
+            : '<span class="badge on">Active</span>';
+      var actions = u.pending
+        ? '<button class="ok small" data-act="approve" data-id="' + u.id + '">Approve</button>' +
+          '<button class="danger small" data-act="reject" data-id="' + u.id + '">Reject</button>' +
+          '<button class="ghost small" data-act="edit" data-id="' + u.id + '">Edit</button>'
+        : '<button class="ghost small" data-act="edit" data-id="' + u.id + '">Edit</button>' +
+          '<button class="ghost small" data-act="toggle" data-id="' + u.id + '" data-active="' + u.active + '">' +
+            (u.active ? 'Disable' : 'Enable') + '</button>' +
+          '<button class="ghost small" data-act="reset" data-id="' + u.id + '">Reset devices</button>' +
+          '<button class="danger small" data-act="delete" data-id="' + u.id + '">Delete</button>';
+      return '<tr>' +
+        '<td><strong>' + esc(u.name || '—') + '</strong><br><span class="muted">' + esc(u.email) + '</span></td>' +
+        '<td>' + esc(u.role) + '</td>' +
+        '<td>' + status + '</td>' +
+        '<td>' + u.device_count + ' / ' + u.device_limit + '</td>' +
+        '<td>' + num(u.usage_today) + ' / ' + num(u.usage_7d) + ' / ' +
+          num(u.usage_30d) + ' / ' + num(u.usage_total) +
+          (u.last_active_date
+            ? '<br><span class="muted">last: ' + esc(fmtDay(u.last_active_date)) + '</span>'
+            : '') +
+        '</td>' +
+        '<td>' + fmtDate(u.expires_at) + '</td>' +
+        '<td>' + actions + '</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="muted">No users match this filter.</td></tr>';
+
+    // Keep a copy for the edit form.
+    window.__users = users;
+  }
+
+  function onUserAction(e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    var user = (window.__users || []).find(function (u) { return String(u.id) === String(id); });
+
+    if (act === 'edit' && user) {
+      $('editId').value = user.id;
+      $('editEmail').textContent = user.email;
+      $('editName').value = user.name || '';
+      $('editLimit').value = user.device_limit;
+      $('editExpiry').value = isoToDateInput(user.expires_at);
+      $('editPassword').value = '';
+      $('editCard').classList.remove('hidden');
+      $('editCard').scrollIntoView({ behavior: 'smooth' });
+    } else if (act === 'toggle') {
+      var makeActive = btn.getAttribute('data-active') !== 'true';
+      api('/admin/users/' + id, {
+        method: 'PATCH',
+        body: JSON.stringify({ active: makeActive })
+      }).then(function () {
+        showMsg(makeActive ? 'User enabled.' : 'User disabled.', true);
+        loadAll();
+      }).catch(function (err) { showMsg(err.message, false); });
+    } else if (act === 'reset') {
+      if (!confirm('Reset devices for ' + (user ? user.email : 'this user') +
+                   '? They will be able to log in on a new computer.')) return;
+      api('/admin/users/' + id + '/reset-devices', { method: 'POST' })
+        .then(function (data) {
+          showMsg('Devices reset (' + data.removed + ' removed).', true);
+          loadAll();
+        }).catch(function (err) { showMsg(err.message, false); });
+    } else if (act === 'approve') {
+      api('/admin/users/' + id + '/approve', { method: 'POST' })
+        .then(function () {
+          showMsg('Approved — ' + (user ? user.email : 'user') + ' can now log in.', true);
+          loadAll();
+        }).catch(function (err) { showMsg(err.message, false); });
+    } else if (act === 'reject') {
+      if (!confirm('Reject ' + (user ? user.email : 'this signup') +
+                   '? The account will be deleted (they can sign up again later).')) return;
+      api('/admin/users/' + id + '/reject', { method: 'POST' })
+        .then(function () { showMsg('Signup rejected and deleted.', true); loadAll(); })
+        .catch(function (err) { showMsg(err.message, false); });
+    } else if (act === 'delete') {
+      if (!confirm('Delete ' + (user ? user.email : 'this user') + ' permanently?')) return;
+      api('/admin/users/' + id, { method: 'DELETE' })
+        .then(function () { showMsg('User deleted.', true); loadAll(); })
+        .catch(function (err) { showMsg(err.message, false); });
+    }
+  }
+  $('usersBody').addEventListener('click', onUserAction);
+  $('pendingBody').addEventListener('click', onUserAction);
+
+  document.querySelectorAll('button[data-filter]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      userFilter = btn.getAttribute('data-filter');
+      document.querySelectorAll('button[data-filter]').forEach(function (b) {
+        b.classList.toggle('ghost', b !== btn);
+      });
+      renderUsers(window.__users || []);
+    });
+  });
+
+  $('loginBtn').addEventListener('click', function () {
+    api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: $('loginEmail').value.trim(),
+        password: $('loginPassword').value,
+        machine_id: machineId,
+        device_name: 'Admin Panel (browser)'
+      })
+    }).then(function (data) {
+      if (data.user.role !== 'admin') throw new Error('This account is not an admin.');
+      token = data.token;
+      localStorage.setItem('mm_admin_token', token);
+      setLoggedIn(true);
+      showMsg('Welcome, ' + (data.user.name || data.user.email) + '.', true);
+      loadAll();
+    }).catch(function (err) { showMsg(err.message, false); });
+  });
+  $('loginPassword').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('loginBtn').click();
+  });
+
+  $('logoutBtn').addEventListener('click', function () {
+    token = '';
+    localStorage.removeItem('mm_admin_token');
+    setLoggedIn(false);
+  });
+
+  $('createBtn').addEventListener('click', function () {
+    api('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: $('newEmail').value.trim(),
+        password: $('newPassword').value,
+        name: $('newName').value.trim() || null,
+        device_limit: Number($('newLimit').value || 1),
+        expires_at: dateInputToIso($('newExpiry').value)
+      })
+    }).then(function () {
+      showMsg('User created.', true);
+      $('newEmail').value = ''; $('newPassword').value = '';
+      $('newName').value = ''; $('newLimit').value = 1; $('newExpiry').value = '';
+      loadAll();
+    }).catch(function (err) { showMsg(err.message, false); });
+  });
+
+  $('saveEditBtn').addEventListener('click', function () {
+    var body = {
+      name: $('editName').value.trim() || null,
+      device_limit: Number($('editLimit').value || 1),
+      expires_at: dateInputToIso($('editExpiry').value)
+    };
+    if ($('editPassword').value) body.password = $('editPassword').value;
+    api('/admin/users/' + $('editId').value, {
+      method: 'PATCH',
+      body: JSON.stringify(body)
+    }).then(function () {
+      showMsg('User updated.', true);
+      $('editCard').classList.add('hidden');
+      loadAll();
+    }).catch(function (err) { showMsg(err.message, false); });
+  });
+  $('cancelEditBtn').addEventListener('click', function () {
+    $('editCard').classList.add('hidden');
+  });
+  $('refreshBtn').addEventListener('click', loadAll);
+
+  if (token) { setLoggedIn(true); loadAll(); } else { setLoggedIn(false); }
+})();
+</script>
+</body>
+</html>
