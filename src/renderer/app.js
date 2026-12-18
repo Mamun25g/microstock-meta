@@ -512,6 +512,9 @@ async function generateItems(items) {
   const batchStartedAt = Date.now();
   const itemTiming = new Map();
   const prepared = new Map();
+  // Serialize automatic embeds so concurrent generation workers never write
+  // multiple files into the embedded folder at the same time.
+  let autoEmbedQueue = Promise.resolve();
   async function providerCall(item) {
     if (!prepared.has(item.id)) prepared.set(item.id, await prepareImage(item));
     const img = prepared.get(item.id);
@@ -527,12 +530,18 @@ async function generateItems(items) {
   const providers = { gemini: item => providerCall(item) };
   try {
     await MetaCore.processBatch(items, providers, settings, state.control, {
-      onItem: item => {
+      onItem: async item => {
         const timing = itemTiming.get(item.id) || {};
         if (item.status === 'working' && !timing.startedAt) timing.startedAt = Date.now();
         if ((item.status === 'done' || item.status === 'error') && !timing.finishedAt) timing.finishedAt = Date.now();
         itemTiming.set(item.id, timing);
         render();
+        // Save each successful file as soon as its metadata generation ends.
+        // The queue prevents concurrent workers from creating duplicate copies.
+        if (item.status === 'done' && settings.autoEmbed) {
+          autoEmbedQueue = autoEmbedQueue.then(() => embedItems([item]));
+          await autoEmbedQueue;
+        }
       },
       onProgress: () => renderCounts()
     });
@@ -569,9 +578,7 @@ async function generateItems(items) {
         try { new Notification('Microstock Meta', { body: `Batch finished. Done ${c.done}, failed ${c.error}.` }); } catch (_) {}
       }
     }
-    if (!state.control.stopped && settings.autoEmbed) {
-      await embedItems(items.filter(i => i.status === 'done'));
-    }
+    if (settings.autoEmbed) await autoEmbedQueue;
     backupNow();
   } finally {
     state.running = false;
