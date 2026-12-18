@@ -15,7 +15,8 @@ const portableBackup = require('./lib/portable-backup');
 const { pathToFileURL } = require('url');
 const crypto = require('crypto');
 const storage = require('./lib/storage');
-const { ApiKeyManager } = require('./lib/api-key-manager');\nconst authLib = require('./lib/auth');
+const { ApiKeyManager } = require('./lib/api-key-manager');
+const authLib = require('./lib/auth');
 const apiKeyManager = new ApiKeyManager();
 
 const MAX_SVG_BYTES = 10 * 1024 * 1024;
@@ -245,7 +246,8 @@ function assertCanGenerate() {
     throw new Error('Please sign in again to verify your account.');
   }
 }
-\nfunction createWindow() {
+
+function createWindow() {
   win = new BrowserWindow({
     width: 1380, height: 900, minWidth: 980, minHeight: 640,
     title: 'Microstock Meta by Mamun',
@@ -272,7 +274,8 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => { embed.closeEmbed(); });
 
-ipcMain.handle('settings:get', () => publicSettings());\n
+ipcMain.handle('settings:get', () => publicSettings());
+
 ipcMain.handle('auth:status', () => verifyAuth());
 ipcMain.handle('auth:login', async (_e, req) => {
   const ctx = authContext(); if (!ctx.required) return publicAuthState(ctx, { ok: true });
