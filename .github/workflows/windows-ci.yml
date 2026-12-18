@@ -5,6 +5,7 @@ on:
     branches:
       - mamun/multi-key-edition
       - mamun/multi-key-safety-modes
+      - mamun/in-app-updater-channel
   workflow_dispatch:
 
 permissions:
