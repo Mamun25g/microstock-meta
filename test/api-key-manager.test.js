@@ -87,3 +87,26 @@ test('unknown scheduling mode safely defaults to balanced', () => {
   manager.setMode('something-else');
   assert.equal(manager.mode, 'balanced');
 });
+
+
+test('503 high-demand cools down the whole project and selects another project', async () => {
+  let now = 1000;
+  const manager = new ApiKeyManager({ now: () => now, cooldownMs: 5000, overloadCooldownMs: 2000 });
+  manager.setKeys([
+    { id: 'a', key: 'secret-a', project: 'project-a' },
+    { id: 'a2', key: 'secret-a2', project: 'project-a' },
+    { id: 'b', key: 'secret-b', project: 'project-b' }
+  ]);
+  manager.setMode('fallback');
+  const first = await manager.acquire();
+  manager.release(first, { status: 503, message: 'This model is currently experiencing high demand.' });
+  assert.equal(manager.snapshot()[0].status, 'cooldown');
+  assert.equal(manager.snapshot()[1].status, 'cooldown');
+  const next = await manager.acquire();
+  assert.equal(next.id, 'b');
+  manager.release(next, null, true);
+  now += 2001;
+  const recovered = await manager.acquire();
+  assert.equal(recovered.id, 'a');
+  manager.release(recovered, null, true);
+});
