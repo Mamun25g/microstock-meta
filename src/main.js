@@ -91,6 +91,7 @@ function persistApiKeys(keys, raw) {
 function publicSettings() {
   const raw = loadSettingsRaw();
   const s = core.sanitizeSettings(raw.settings);
+  apiKeyManager.setMode(s.apiKeyMode);
   const keys = decryptApiKeys(raw);
   apiKeyManager.setKeys(keys);
   const snapshot = apiKeyManager.snapshot();
@@ -441,6 +442,7 @@ ipcMain.handle('app:openFolder', (_e, folder) => {
 ipcMain.handle('ai:generate', async (_e, req) => {
   const raw = loadSettingsRaw();
   const settings = core.sanitizeSettings(Object.assign({}, raw.settings || {}, (req && req.settings) || {}));
+  apiKeyManager.setMode(settings.apiKeyMode);
   const prompt = core.buildPrompt(settings, (req && (req.filename || req.fileType)) || '');
   const leasedKey = await apiKeyManager.acquire();
   const apiKey = leasedKey.key;
