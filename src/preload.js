@@ -2,7 +2,12 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
-  getSettings: () => ipcRenderer.invoke('settings:get'),\n  authStatus: () => ipcRenderer.invoke('auth:status'),\n  authLogin: req => ipcRenderer.invoke('auth:login', req),\n  authSignup: req => ipcRenderer.invoke('auth:signup', req),\n  authLogout: () => ipcRenderer.invoke('auth:logout'),\n  authUsage: count => ipcRenderer.invoke('auth:usage', { count }),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  authStatus: () => ipcRenderer.invoke('auth:status'),
+  authLogin: req => ipcRenderer.invoke('auth:login', req),
+  authSignup: req => ipcRenderer.invoke('auth:signup', req),
+  authLogout: () => ipcRenderer.invoke('auth:logout'),
+  authUsage: count => ipcRenderer.invoke('auth:usage', { count }),
   saveSettings: payload => ipcRenderer.invoke('settings:save', payload),
   addApiKeys: entries => ipcRenderer.invoke('api-keys:add', entries),
   removeApiKey: id => ipcRenderer.invoke('api-keys:remove', id),
