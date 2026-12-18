@@ -593,8 +593,17 @@ function updateEmbedFolderLabel() {
 }
 
 async function embedItems(items) {
-  const ready = items.filter(i => i.path && (i.title || i.description || (i.keywords || []).length));
-  if (!ready.length) { toast('No metadata to embed yet — generate first.'); return; }
+  // Do not create another embedded copy when the same item was already
+  // embedded successfully in this session. Failed items remain retryable.
+  const alreadyEmbedded = items.filter(i => i.embedStatus === 'ok' && i.embedPath).length;
+  const ready = items.filter(i => i.path && i.embedStatus !== 'ok' &&
+    (i.title || i.description || (i.keywords || []).length));
+  if (!ready.length) {
+    if (alreadyEmbedded) toast('These files are already embedded. No duplicate copies were created.');
+    else toast('No metadata to embed yet — generate first.');
+    return;
+  }
+  if (alreadyEmbedded) toast(alreadyEmbedded + ' already embedded file(s) will be skipped.');
   if (state.embedding) { toast('Embedding is already running…'); return; }
   await saveSettings();
   const settings = collectSettings();
