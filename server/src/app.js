@@ -11,19 +11,22 @@ const jwt = require('jsonwebtoken');
 // ---------------------------------------------------------------------------
 
 async function initDb(pool, options = {}) {
-  // Create a table only when it is missing. (Plain CREATE TABLE IF NOT
-  // EXISTS would also work on real Postgres; checking first keeps this
-  // restart-safe everywhere, including the pg-mem test database.)
+  // Tables live in the public schema. Qualify every name: on Supabase an
+  // unqualified check can match auth.users, and the transaction pooler
+  // does not guarantee a search_path, so unqualified DDL can silently
+  // target / miss the wrong schema.
+  await pool.query('CREATE SCHEMA IF NOT EXISTS public');
+  // Check public specifically: on Supabase, information_schema also lists
+  // auth.users, which previously made this skip creating public.users.
   async function ensureTable(name, ddl) {
     const { rows } = await pool.query(
-      "SELECT table_name FROM information_schema.tables WHERE table_name = $1",
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1",
       [name]
     );
     if (rows.length === 0) await pool.query(ddl);
   }
-
   await ensureTable('users', `
-    CREATE TABLE IF NOT EXISTS users (
+    CREATE TABLE IF NOT EXISTS public.users (
       id            SERIAL PRIMARY KEY,
       email         TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
@@ -40,12 +43,12 @@ async function initDb(pool, options = {}) {
   // existing / admin-created users count as approved (default true);
   // only self-signup (POST /auth/signup) inserts approved = false.
   await pool.query(
-    'ALTER TABLE users ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT true'
+    'ALTER TABLE public.users ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT true'
   );
   await ensureTable('devices', `
-    CREATE TABLE IF NOT EXISTS devices (
+    CREATE TABLE IF NOT EXISTS public.devices (
       id         SERIAL PRIMARY KEY,
-      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      user_id    INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
       machine_id TEXT NOT NULL,
       name       TEXT,
       last_seen  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -53,8 +56,8 @@ async function initDb(pool, options = {}) {
     );
   `);
   await ensureTable('usage', `
-    CREATE TABLE IF NOT EXISTS usage (
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    CREATE TABLE IF NOT EXISTS public.usage (
+      user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
       date    DATE NOT NULL,
       count   INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, date)
@@ -70,24 +73,24 @@ async function seedAdmin(pool, { adminEmail, adminPassword } = {}) {
   if (!adminEmail || !adminPassword) return false;
 
   const existing = await pool.query(
-    "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
+    "SELECT id FROM public.users WHERE role = 'admin' LIMIT 1"
   );
   if (existing.rows.length > 0) return false;
 
   const email = String(adminEmail).trim().toLowerCase();
   const hash = await bcrypt.hash(String(adminPassword), 10);
 
-  const byEmail = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+  const byEmail = await pool.query('SELECT id FROM public.users WHERE email = $1', [email]);
   if (byEmail.rows.length > 0) {
     // A plain user with the admin email exists but there is no admin yet:
     // promote it and set its password to ADMIN_PASSWORD.
     await pool.query(
-      "UPDATE users SET role = 'admin', active = true, approved = true, password_hash = $1 WHERE email = $2",
+      "UPDATE public.users SET role = 'admin', active = true, approved = true, password_hash = $1 WHERE email = $2",
       [hash, email]
     );
   } else {
     await pool.query(
-      `INSERT INTO users (email, password_hash, name, role, device_limit, active, approved)
+      `INSERT INTO public.users (email, password_hash, name, role, device_limit, active, approved)
        VALUES ($1, $2, 'Admin', 'admin', 10, true, true)`,
       [email, hash]
     );
@@ -187,7 +190,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       } catch {
         return res.status(401).json({ error: 'unauthorized', message: 'Invalid or expired token' });
       }
-      const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [payload.sub]);
+      const { rows } = await pool.query('SELECT * FROM public.users WHERE id = $1', [payload.sub]);
       if (rows.length === 0) {
         return res.status(401).json({ error: 'unauthorized', message: 'Account no longer exists' });
       }
@@ -236,18 +239,18 @@ function createApp({ pool, jwtSecret, autoApprove }) {
   // Returns { ok: true } or { status, body } describing the failure.
   async function registerDevice(user, machineId, deviceName) {
     const known = await pool.query(
-      'SELECT id FROM devices WHERE user_id = $1 AND machine_id = $2',
+      'SELECT id FROM public.devices WHERE user_id = $1 AND machine_id = $2',
       [user.id, machineId]
     );
     if (known.rows.length > 0) {
       await pool.query(
-        'UPDATE devices SET last_seen = now(), name = COALESCE($1, name) WHERE id = $2',
+        'UPDATE public.devices SET last_seen = now(), name = COALESCE($1, name) WHERE id = $2',
         [deviceName ? String(deviceName) : null, known.rows[0].id]
       );
       return { ok: true };
     }
     const countRes = await pool.query(
-      'SELECT COUNT(*)::int AS c FROM devices WHERE user_id = $1',
+      'SELECT COUNT(*)::int AS c FROM public.devices WHERE user_id = $1',
       [user.id]
     );
     if (countRes.rows[0].c >= user.device_limit) {
@@ -264,7 +267,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       };
     }
     await pool.query(
-      'INSERT INTO devices (user_id, machine_id, name) VALUES ($1, $2, $3)',
+      'INSERT INTO public.devices (user_id, machine_id, name) VALUES ($1, $2, $3)',
       [user.id, machineId, deviceName ? String(deviceName) : null]
     );
     return { ok: true };
@@ -333,7 +336,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
         });
       }
 
-      const dup = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+      const dup = await pool.query('SELECT id FROM public.users WHERE email = $1', [email]);
       if (dup.rows.length > 0) {
         return res.status(409).json({
           error: 'email_exists',
@@ -345,7 +348,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       let user;
       try {
         const { rows } = await pool.query(
-          `INSERT INTO users (email, password_hash, name, role, device_limit, active, approved, expires_at)
+          `INSERT INTO public.users (email, password_hash, name, role, device_limit, active, approved, expires_at)
            VALUES ($1, $2, $3, 'user', 1, $4, $4, NULL)
            RETURNING *`,
           [email, hash, name, autoApproveSignup]
@@ -389,7 +392,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
         });
       }
 
-      const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [
+      const { rows } = await pool.query('SELECT * FROM public.users WHERE email = $1', [
         String(email).trim().toLowerCase(),
       ]);
       const user = rows[0];
@@ -440,7 +443,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
         (req.body && req.body.machine_id) || req.tokenPayload.machine_id || null;
       if (machineId) {
         const upd = await pool.query(
-          'UPDATE devices SET last_seen = now() WHERE user_id = $1 AND machine_id = $2',
+          'UPDATE public.devices SET last_seen = now() WHERE user_id = $1 AND machine_id = $2',
           [req.user.id, String(machineId)]
         );
         if (upd.rowCount === 0) {
@@ -468,7 +471,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       }
       const today = todayDhaka();
       const upd = await pool.query(
-        'UPDATE usage SET count = count + $3 WHERE user_id = $1 AND date = $2 RETURNING count',
+        'UPDATE public.usage SET count = count + $3 WHERE user_id = $1 AND date = $2 RETURNING count',
         [req.user.id, today, count]
       );
       let totalToday;
@@ -476,7 +479,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
         totalToday = upd.rows[0].count;
       } else {
         const ins = await pool.query(
-          'INSERT INTO usage (user_id, date, count) VALUES ($1, $2, $3) RETURNING count',
+          'INSERT INTO public.usage (user_id, date, count) VALUES ($1, $2, $3) RETURNING count',
           [req.user.id, today, count]
         );
         totalToday = ins.rows[0].count;
@@ -502,13 +505,13 @@ function createApp({ pool, jwtSecret, autoApprove }) {
                 COALESCE(dc.c, 0) AS device_count,
                 COALESCE(ut.today, 0) AS usage_today,
                 COALESCE(uo.total, 0) AS usage_total
-           FROM users u
+           FROM public.users u
            LEFT JOIN (SELECT user_id, COUNT(*)::int AS c
-                        FROM devices GROUP BY user_id) dc ON dc.user_id = u.id
+                        FROM public.devices GROUP BY user_id) dc ON dc.user_id = u.id
            LEFT JOIN (SELECT user_id, count AS today
-                        FROM usage WHERE date = $1) ut ON ut.user_id = u.id
+                        FROM public.usage WHERE date = $1) ut ON ut.user_id = u.id
            LEFT JOIN (SELECT user_id, SUM(count)::int AS total
-                        FROM usage GROUP BY user_id) uo ON uo.user_id = u.id
+                        FROM public.usage GROUP BY user_id) uo ON uo.user_id = u.id
           ${onlyPending ? 'WHERE u.approved = false' : ''}
           ORDER BY u.created_at ASC, u.id ASC`,
         [todayDhaka()]
@@ -544,7 +547,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
         return res.status(400).json({ error: 'bad_request', message: 'Invalid expires_at' });
       }
       const cleanEmail = String(email).trim().toLowerCase();
-      const dup = await pool.query('SELECT id FROM users WHERE email = $1', [cleanEmail]);
+      const dup = await pool.query('SELECT id FROM public.users WHERE email = $1', [cleanEmail]);
       if (dup.rows.length > 0) {
         return res.status(409).json({
           error: 'email_exists',
@@ -553,7 +556,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       }
       const hash = await bcrypt.hash(String(password), 10);
       const { rows } = await pool.query(
-        `INSERT INTO users (email, password_hash, name, role, device_limit, active, approved, expires_at)
+        `INSERT INTO public.users (email, password_hash, name, role, device_limit, active, approved, expires_at)
          VALUES ($1, $2, $3, $4, $5, true, true, $6)
          RETURNING *`,
         [
@@ -614,7 +617,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       }
       values.push(id);
       const { rows } = await pool.query(
-        `UPDATE users SET ${sets.join(', ')} WHERE id = $${values.length} RETURNING *`,
+        `UPDATE public.users SET ${sets.join(', ')} WHERE id = $${values.length} RETURNING *`,
         values
       );
       if (rows.length === 0) {
@@ -635,7 +638,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
           message: 'You cannot delete your own admin account',
         });
       }
-      const del = await pool.query('DELETE FROM users WHERE id = $1', [id]);
+      const del = await pool.query('DELETE FROM public.users WHERE id = $1', [id]);
       if (del.rowCount === 0) {
         return res.status(404).json({ error: 'not_found', message: 'User not found' });
       }
@@ -650,7 +653,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
     try {
       const id = Number(req.params.id);
       const { rows } = await pool.query(
-        'UPDATE users SET approved = true, active = true WHERE id = $1 RETURNING *',
+        'UPDATE public.users SET approved = true, active = true WHERE id = $1 RETURNING *',
         [id]
       );
       if (rows.length === 0) {
@@ -668,7 +671,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
   admin.post('/users/:id/reject', async (req, res, next) => {
     try {
       const id = Number(req.params.id);
-      const found = await pool.query('SELECT id, approved FROM users WHERE id = $1', [id]);
+      const found = await pool.query('SELECT id, approved FROM public.users WHERE id = $1', [id]);
       if (found.rows.length === 0) {
         return res.status(404).json({ error: 'not_found', message: 'User not found' });
       }
@@ -678,7 +681,7 @@ function createApp({ pool, jwtSecret, autoApprove }) {
           message: 'This user is not pending approval',
         });
       }
-      await pool.query('DELETE FROM users WHERE id = $1', [id]);
+      await pool.query('DELETE FROM public.users WHERE id = $1', [id]);
       res.json({ ok: true, rejected: true });
     } catch (err) {
       next(err);
@@ -688,11 +691,11 @@ function createApp({ pool, jwtSecret, autoApprove }) {
   admin.post('/users/:id/reset-devices', async (req, res, next) => {
     try {
       const id = Number(req.params.id);
-      const found = await pool.query('SELECT id FROM users WHERE id = $1', [id]);
+      const found = await pool.query('SELECT id FROM public.users WHERE id = $1', [id]);
       if (found.rows.length === 0) {
         return res.status(404).json({ error: 'not_found', message: 'User not found' });
       }
-      const del = await pool.query('DELETE FROM devices WHERE user_id = $1', [id]);
+      const del = await pool.query('DELETE FROM public.devices WHERE user_id = $1', [id]);
       res.json({ ok: true, removed: del.rowCount });
     } catch (err) {
       next(err);
@@ -704,12 +707,12 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       const today = todayDhaka();
       const totals = await pool.query(
         `SELECT
-           (SELECT COUNT(*)::int FROM users) AS users,
-           (SELECT COUNT(*)::int FROM users WHERE active = true) AS active_users,
-           (SELECT COUNT(*)::int FROM users WHERE approved = false) AS pending_users,
-           (SELECT COUNT(*)::int FROM devices) AS devices,
-           COALESCE((SELECT SUM(count)::int FROM usage WHERE date = $1), 0) AS usage_today,
-           COALESCE((SELECT SUM(count)::int FROM usage), 0) AS usage_total`,
+           (SELECT COUNT(*)::int FROM public.users) AS users,
+           (SELECT COUNT(*)::int FROM public.users WHERE active = true) AS active_users,
+           (SELECT COUNT(*)::int FROM public.users WHERE approved = false) AS pending_users,
+           (SELECT COUNT(*)::int FROM public.devices) AS devices,
+           COALESCE((SELECT SUM(count)::int FROM public.usage WHERE date = $1), 0) AS usage_today,
+           COALESCE((SELECT SUM(count)::int FROM public.usage), 0) AS usage_total`,
         [today]
       );
       const perUser = await pool.query(
@@ -717,13 +720,13 @@ function createApp({ pool, jwtSecret, autoApprove }) {
                 COALESCE(dc.c, 0) AS devices,
                 COALESCE(ut.today, 0) AS usage_today,
                 COALESCE(uo.total, 0) AS usage_total
-           FROM users u
+           FROM public.users u
            LEFT JOIN (SELECT user_id, COUNT(*)::int AS c
-                        FROM devices GROUP BY user_id) dc ON dc.user_id = u.id
+                        FROM public.devices GROUP BY user_id) dc ON dc.user_id = u.id
            LEFT JOIN (SELECT user_id, count AS today
-                        FROM usage WHERE date = $1) ut ON ut.user_id = u.id
+                        FROM public.usage WHERE date = $1) ut ON ut.user_id = u.id
            LEFT JOIN (SELECT user_id, SUM(count)::int AS total
-                        FROM usage GROUP BY user_id) uo ON uo.user_id = u.id
+                        FROM public.usage GROUP BY user_id) uo ON uo.user_id = u.id
           ORDER BY usage_total DESC, u.id ASC`,
         [today]
       );
