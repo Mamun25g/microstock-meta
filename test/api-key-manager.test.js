@@ -51,3 +51,39 @@ test('429 cools down every key assigned to the same project', async () => {
   assert.ok(['a', 'b'].includes(next.id));
   manager.release(next);
 });
+
+
+test('fallback mode serializes requests and switches to another project after 429', async () => {
+  let now = 1000;
+  const manager = new ApiKeyManager({ now: () => now, cooldownMs: 5000 });
+  manager.setKeys([
+    { id: 'a', key: 'secret-a', project: 'project-a' },
+    { id: 'a2', key: 'secret-a2', project: 'project-a' },
+    { id: 'b', key: 'secret-b', project: 'project-b' }
+  ]);
+  manager.setMode('fallback');
+  const first = await manager.acquire();
+  assert.equal(first.id, 'a');
+  const pending = manager.acquire();
+  let resolved = false;
+  pending.then(() => { resolved = true; });
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.equal(resolved, false, 'fallback mode must not run concurrent requests');
+  manager.release(first);
+  const again = await pending;
+  assert.equal(again.id, 'a', 'healthy first key remains preferred');
+  manager.release(again, { status: 429, message: 'quota exceeded' });
+  const nextProject = await manager.acquire();
+  assert.equal(nextProject.id, 'b', 'same-project keys share cooldown; next project is selected');
+  manager.release(nextProject);
+  now += 5001;
+  const recovered = await manager.acquire();
+  assert.equal(recovered.id, 'a');
+  manager.release(recovered);
+});
+
+test('unknown scheduling mode safely defaults to balanced', () => {
+  const manager = new ApiKeyManager();
+  manager.setMode('something-else');
+  assert.equal(manager.mode, 'balanced');
+});
