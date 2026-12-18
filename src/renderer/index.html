@@ -99,6 +99,7 @@
     <button id="btnCleanup" class="btn small">Cleanup</button>
     <button id="btnRename" class="btn small">Rename Files</button>
     <button id="btnViewResult" class="btn small">View Result</button>
+    <button id="btnBatchReport" class="btn small" disabled>Batch Report</button>
     <span class="hint">Save All Changes writes your edits back into the output files.</span>
   </div>
   <div class="progress-wrap"><div id="progressBar"></div></div>
@@ -294,6 +295,24 @@ My second key|AIza..."></textarea></label>
       <p><strong>Auto Backup:</strong> your work is backed up automatically every 30 seconds, after each batch, and when the app closes. If a backup is found at startup, you can Restore it or Discard it. The backup never contains your API key.</p>
       <p><strong>Updates:</strong> Microstock Meta by Mamun will check its own release channel for updates from Settings &rarr; About / Updates. <button id="btnCheckUpdatesHelp" class="btn small">Check for Updates</button></p>
       <p class="hint" id="updateStatusHelp"></p>
+    </div>
+  </div>
+</div>
+
+<div id="batchReportModal" class="modal hidden">
+  <div class="modal-box wide">
+    <div class="modal-head"><h2>Batch Report</h2><button id="btnCloseBatchReport" class="btn ghost small">&#10005; Close</button></div>
+    <p class="hint" id="batchReportSummary"></p>
+    <div style="overflow:auto;max-height:55vh">
+      <table class="report-table" style="width:100%;border-collapse:collapse">
+        <thead><tr><th>Status</th><th>File</th><th>Duration</th><th>Finished</th><th>Error</th></tr></thead>
+        <tbody id="batchReportRows"></tbody>
+      </table>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px">
+      <button id="btnCopyBatchReport" class="btn small">Copy</button>
+      <button id="btnExportBatchTxt" class="btn small">Export TXT</button>
+      <button id="btnExportBatchCsv" class="btn small primary">Export CSV</button>
     </div>
   </div>
 </div>
