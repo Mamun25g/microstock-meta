@@ -992,6 +992,7 @@ function bind() {
   $('btnSaveSettings').onclick = async () => {
     await saveSettings();
     $('settingsMsg').textContent = 'Saved ✓';
+    await refreshAuthStatus();
     toast('Settings saved');
   };
   $('btnClearKey').onclick = async () => { if (!confirm('Remove ALL saved Gemini API keys?')) return; await saveSettings({ clearApiKey: true }); await refreshApiKeys(); toast('All Gemini keys removed'); };
