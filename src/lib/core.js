@@ -58,7 +58,9 @@
     bannedWords: DEFAULT_BANNED_WORDS.join(', '),
     seededBannedV1: true,
     concurrency: 10, // up to ten parallel workers; actual throughput is governed by project quota
-    requestsPerMinute: 15, // Gemini pacing cap; free Flash-Lite ~15/min, raise on paid tier
+    requestsPerMinute: 10, // conservative free-tier-safe default; actual limits vary by model/project
+    apiKeyMode: 'balanced', // balanced | fallback
+    freeTierSafeMode: true, // caps request starts at 10/min
     embedOutputFolder: '', // '' = "embedded" subfolder next to each original
     embedOverwrite: false, // false = write copies, originals untouched (safe default)
     embedBackup: true, // when overwriting, keep untouched copy in backup-originals/
@@ -86,6 +88,8 @@
       out.bannedWords = merged.join(', ');
       out.seededBannedV1 = true;
     }
+    out.apiKeyMode = out.apiKeyMode === 'fallback' ? 'fallback' : 'balanced';
+    out.freeTierSafeMode = out.freeTierSafeMode !== false;
     out.csvMarketplaces = Object.assign({}, DEFAULTS.csvMarketplaces,
       (settings && settings.csvMarketplaces) || {});
     return out;
@@ -674,7 +678,8 @@
     const cb = callbacks || {};
     const ctl = control || { paused: false, stopped: false };
     const concurrency = clampConcurrency(s.concurrency);
-    const intervalMs = 60000 / clampRequestsPerMinute(s.requestsPerMinute);
+    const safeRpm = s.freeTierSafeMode ? Math.min(10, clampRequestsPerMinute(s.requestsPerMinute)) : clampRequestsPerMinute(s.requestsPerMinute);
+    const intervalMs = 60000 / safeRpm;
     const backoffBaseMs = settings && Number.isFinite(Number(settings.backoffBaseMs)) ? Number(settings.backoffBaseMs) : 10000;
     let nextSlotAt = 0; // shared Gemini rate-limiter slot (request-start pacing)
     let done = 0;
