@@ -15,7 +15,7 @@ const portableBackup = require('./lib/portable-backup');
 const { pathToFileURL } = require('url');
 const crypto = require('crypto');
 const storage = require('./lib/storage');
-const { ApiKeyManager } = require('./lib/api-key-manager');
+const { ApiKeyManager } = require('./lib/api-key-manager');\nconst authLib = require('./lib/auth');
 const apiKeyManager = new ApiKeyManager();
 
 const MAX_SVG_BYTES = 10 * 1024 * 1024;
@@ -159,7 +159,93 @@ function scanFolder(dir, out, depth) {
   }
 }
 
-function createWindow() {
+
+function encryptAuthToken(token) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable. Sign-in token was not saved.');
+  return safeStorage.encryptString(String(token)).toString('base64');
+}
+function decryptAuthToken(raw) {
+  if (!raw || !raw.authTokenEnc || !raw.authTokenEncrypted) return '';
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return '';
+    return safeStorage.decryptString(Buffer.from(raw.authTokenEnc, 'base64'));
+  } catch (_) { return ''; }
+}
+function writeAuthRaw(raw) {
+  fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+  storage.writeJsonAtomic(settingsPath(), raw);
+}
+function ensureMachineId() {
+  const raw = loadSettingsRaw();
+  const id = core.ensureMachineId(raw.machineId, () => crypto.randomUUID());
+  if (id !== raw.machineId) { raw.machineId = id; writeAuthRaw(raw); }
+  return id;
+}
+function authContext() {
+  const raw = loadSettingsRaw();
+  const settings = core.sanitizeSettings(raw.settings);
+  const serverUrl = core.effectiveServerUrl(settings.accountServerUrl);
+  return { raw, serverUrl, required: !!serverUrl,
+    token: decryptAuthToken(raw),
+    user: raw.authUser ? core.sanitizeAuthUser(raw.authUser) : null,
+    lastHeartbeatAt: raw.lastHeartbeatAt || '', lastEmail: raw.lastEmail || '' };
+}
+function publicAuthState(ctx, extra) {
+  return Object.assign({ required: ctx.required, serverUrl: ctx.serverUrl,
+    pending: false, loggedIn: !!ctx.token, user: ctx.user, lastEmail: ctx.lastEmail,
+    ok: !ctx.required || !!ctx.token, offline: false, error: '' }, extra || {});
+}
+function clearAuth() {
+  const raw = loadSettingsRaw();
+  if (raw.authUser && raw.authUser.email) raw.lastEmail = raw.authUser.email;
+  raw.authTokenEnc = ''; raw.authTokenEncrypted = false;
+  raw.authUser = null; raw.lastHeartbeatAt = '';
+  writeAuthRaw(raw);
+}
+function storeAuth(token, user, email) {
+  const raw = loadSettingsRaw();
+  raw.authTokenEnc = encryptAuthToken(token); raw.authTokenEncrypted = true;
+  raw.authUser = core.sanitizeAuthUser(user || { email });
+  if (raw.authUser.email) raw.lastEmail = raw.authUser.email;
+  raw.lastHeartbeatAt = new Date().toISOString();
+  writeAuthRaw(raw);
+}
+async function verifyAuth() {
+  const ctx = authContext();
+  if (!ctx.required) return publicAuthState(ctx, { ok: true, loggedIn: false });
+  if (!ctx.token) return publicAuthState(ctx, { ok: false, loggedIn: false });
+  try {
+    const r = await authLib.heartbeat({ serverUrl: ctx.serverUrl, token: ctx.token, machineId: ensureMachineId() });
+    const raw = loadSettingsRaw();
+    if (r.user) raw.authUser = Object.assign({}, ctx.user, r.user);
+    raw.lastHeartbeatAt = new Date().toISOString(); writeAuthRaw(raw);
+    const fresh = authContext();
+    if (core.isAccountExpired(fresh.user && fresh.user.expiresAt)) {
+      clearAuth(); return publicAuthState(authContext(), { ok: false, loggedIn: false,
+        error: core.authErrorMessage({ code: 'account_expired' }, 'heartbeat') });
+    }
+    return publicAuthState(fresh, { ok: true, loggedIn: true });
+  } catch (e) {
+    if (e && e.code === 'network_error' && core.offlineGraceAllowed({
+      hasToken: true, lastHeartbeatAt: ctx.lastHeartbeatAt, expiresAt: ctx.user && ctx.user.expiresAt
+    })) return publicAuthState(ctx, { ok: true, loggedIn: true, offline: true,
+      error: 'Account server unavailable. Working within the 3-day offline grace period.' });
+    if (!e || e.code !== 'network_error') clearAuth();
+    return publicAuthState(authContext(), { ok: false, loggedIn: false,
+      error: core.authErrorMessage(e, 'heartbeat'), code: e && e.code || '' });
+  }
+}
+function assertCanGenerate() {
+  const ctx = authContext();
+  if (!ctx.required) return;
+  if (!ctx.token) throw new Error('Please sign in to continue.');
+  if (core.isAccountExpired(ctx.user && ctx.user.expiresAt) ||
+      !core.offlineGraceAllowed({ hasToken: true, lastHeartbeatAt: ctx.lastHeartbeatAt,
+        expiresAt: ctx.user && ctx.user.expiresAt })) {
+    throw new Error('Please sign in again to verify your account.');
+  }
+}
+\nfunction createWindow() {
   win = new BrowserWindow({
     width: 1380, height: 900, minWidth: 980, minHeight: 640,
     title: 'Microstock Meta by Mamun',
@@ -186,7 +272,43 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => { embed.closeEmbed(); });
 
-ipcMain.handle('settings:get', () => publicSettings());
+ipcMain.handle('settings:get', () => publicSettings());\n
+ipcMain.handle('auth:status', () => verifyAuth());
+ipcMain.handle('auth:login', async (_e, req) => {
+  const ctx = authContext(); if (!ctx.required) return publicAuthState(ctx, { ok: true });
+  const email = String(req && req.email || '').trim(), password = String(req && req.password || '');
+  if (!email || !password) return publicAuthState(ctx, { ok: false, error: 'Enter email and password.' });
+  try {
+    const r = await authLib.login({ serverUrl: ctx.serverUrl, email, password,
+      machineId: ensureMachineId(), deviceName: require('os').hostname() });
+    storeAuth(r.token, r.user, email); return publicAuthState(authContext(), { ok: true, loggedIn: true });
+  } catch (e) { return publicAuthState(authContext(), { ok: false, error: core.authErrorMessage(e, 'login'), code: e.code || '' }); }
+});
+ipcMain.handle('auth:signup', async (_e, req) => {
+  const ctx = authContext(); if (!ctx.required) return publicAuthState(ctx, { ok: true });
+  const name = String(req && req.name || '').trim(), email = String(req && req.email || '').trim();
+  const password = String(req && req.password || '');
+  if (!name || !email || !password) return publicAuthState(ctx, { ok: false, error: 'Enter name, email and password.' });
+  try {
+    const r = await authLib.signup({ serverUrl: ctx.serverUrl, name, email, password,
+      machineId: ensureMachineId(), machineName: require('os').hostname() });
+    if (r.pending) { const raw = loadSettingsRaw(); raw.lastEmail = email; writeAuthRaw(raw);
+      return publicAuthState(authContext(), { ok: false, pending: true, message: 'Account created; waiting for administrator approval.' }); }
+    storeAuth(r.token, r.user, email); return publicAuthState(authContext(), { ok: true, loggedIn: true });
+  } catch (e) { return publicAuthState(authContext(), { ok: false, error: core.authErrorMessage(e, 'signup'), code: e.code || '' }); }
+});
+ipcMain.handle('auth:logout', async () => {
+  const ctx = authContext();
+  if (ctx.required && ctx.token) { try { await authLib.logout({ serverUrl: ctx.serverUrl, token: ctx.token, machineId: ensureMachineId() }); } catch (_) {} }
+  clearAuth(); return publicAuthState(authContext(), { ok: !authContext().required, loggedIn: false });
+});
+ipcMain.handle('auth:usage', async (_e, req) => {
+  const ctx = authContext(), count = Math.max(0, Math.min(100000, Math.round(Number(req && req.count) || 0)));
+  if (!ctx.required || !ctx.token || !count) return { ok: true, skipped: true };
+  try { return await authLib.reportUsage({ serverUrl: ctx.serverUrl, token: ctx.token, count }); }
+  catch (e) { return { ok: false, error: core.authErrorMessage(e, 'heartbeat') }; }
+});
+
 ipcMain.handle('settings:save', (_e, payload) => saveSettings(payload || {}));
 ipcMain.handle('api-keys:add', (_e, entries) => addApiKeys(entries));
 ipcMain.handle('api-keys:remove', (_e, id) => removeApiKey(id));
