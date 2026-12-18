@@ -1,9 +1,9 @@
 'use strict';
 /* Auto-update helpers (pure, testable). The actual update engine is
- * electron-updater against GitHub Releases (Mamun25g/microstock-meta). */
+ * electron-updater against the dedicated GitHub Releases feed (Mamun25g/microstock-meta-by-mamun). */
 
 const UPDATE_OWNER = 'Mamun25g';
-const UPDATE_REPO = 'microstock-meta';
+const UPDATE_REPO = 'microstock-meta-by-mamun';
 
 /* Turn raw electron-updater / network errors into short, friendly English.
  * Never leak stack traces or raw HTTP dumps into the UI. */
@@ -30,7 +30,7 @@ function updateSupport({ isPackaged, platform, isPortable }) {
   if (!isPackaged) return { supported: false, reason: 'Updates are available in the installed version of Microstock Meta.' };
   if (platform !== 'win32') return { supported: false, reason: 'Auto-update is available on Windows only.' };
   if (isPortable) return { supported: false, reason: 'This is the portable version. Install Microstock Meta with the Setup file to get auto-updates.' };
-  return { supported: false, reason: 'Automatic updates will be enabled when the separate Microstock Meta by Mamun release channel is published.' };
+  return { supported: true, reason: '' };
 }
 
 function formatBytes(n) {
