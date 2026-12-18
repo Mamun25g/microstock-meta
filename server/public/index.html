@@ -46,6 +46,13 @@
   .stat { background: #f7fafc; border: 1px solid #e2e9ef; border-radius: 9px; padding: 12px; }
   .stat .n { font-size: 24px; font-weight: 700; }
   .stat .t { font-size: 12.5px; color: #54616e; }
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 140px;
+           border-bottom: 1px solid #dde3e8; margin-top: 6px; }
+  .chart .bar { flex: 1 1 0; min-width: 3px; min-height: 2px;
+                background: #1463d8; border-radius: 3px 3px 0 0; }
+  .chart .bar.zero { background: #d7dfe7; }
+  .chart-axis { display: flex; justify-content: space-between;
+                font-size: 12px; color: #7a8794; margin-top: 5px; }
   #msg { display: none; padding: 11px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
   #msg.ok { display: block; background: #dff3e4; color: #146c2e; }
   #msg.err { display: block; background: #fbe3e1; color: #a1261f; }
@@ -83,6 +90,8 @@
         <div class="stat"><div class="n" id="stPending">–</div><div class="t">Pending approvals</div></div>
         <div class="stat"><div class="n" id="stDevices">–</div><div class="t">Registered devices</div></div>
         <div class="stat"><div class="n" id="stToday">–</div><div class="t">Usage today</div></div>
+        <div class="stat"><div class="n" id="st7d">–</div><div class="t">Usage last 7 days</div></div>
+        <div class="stat"><div class="n" id="st30d">–</div><div class="t">Usage last 30 days</div></div>
         <div class="stat"><div class="n" id="stTotal">–</div><div class="t">Usage total</div></div>
       </div>
     </section>
@@ -98,6 +107,30 @@
           <tr><th>User</th><th>Signed up</th><th>Actions</th></tr>
         </thead>
         <tbody id="pendingBody"></tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Student Usage Report</h2>
+      <p class="muted" style="margin-top:-6px">Daily usage, last 30 days
+        <span id="chartMax"></span></p>
+      <div class="chart" id="dailyChart"></div>
+      <div class="chart-axis">
+        <span id="chartFrom"></span><span id="chartTo"></span>
+      </div>
+      <p class="muted hidden" id="chartEmpty">No usage in the last 30 days.</p>
+      <h2 style="margin-top:20px">Top Students</h2>
+      <p class="muted" style="margin-top:-6px">Ranked by usage in the last 30 days.</p>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>Student</th><th>Today</th><th>Last 7 days</th>
+            <th>Last 30 days</th><th>Total</th><th>Last active</th>
+          </tr>
+        </thead>
+        <tbody id="topUsersBody"></tbody>
       </table>
       </div>
     </section>
@@ -142,7 +175,7 @@
         <thead>
           <tr>
             <th>User</th><th>Role</th><th>Status</th><th>Devices</th>
-            <th>Usage<br/>today / total</th><th>Expires</th><th>Actions</th>
+            <th>Usage<br/>today / 7d / 30d / total</th><th>Expires</th><th>Actions</th>
           </tr>
         </thead>
         <tbody id="usersBody"></tbody>
@@ -213,6 +246,17 @@
     if (!iso) return 'Never';
     return new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka' });
   }
+  // Format a YYYY-MM-DD day string without timezone shifting.
+  function fmtDay(day) {
+    if (!day) return '—';
+    var p = String(day).slice(0, 10).split('-');
+    if (p.length !== 3) return String(day);
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return Number(p[2]) + ' ' + (months[Number(p[1]) - 1] || p[1]) + ' ' + p[0];
+  }
+  // Report fields may be missing on an older server: default to 0.
+  function num(v) { return v == null || isNaN(Number(v)) ? 0 : Number(v); }
 
   function setLoggedIn(loggedIn) {
     $('loginCard').classList.toggle('hidden', loggedIn);
@@ -231,8 +275,11 @@
             ? stats.pending_users
             : users.filter(function (u) { return u.pending; }).length;
         $('stDevices').textContent = stats.devices;
-        $('stToday').textContent = stats.usage_today;
-        $('stTotal').textContent = stats.usage_total;
+        $('stToday').textContent = num(stats.usage_today);
+        $('st7d').textContent = num(stats.usage_7d);
+        $('st30d').textContent = num(stats.usage_30d);
+        $('stTotal').textContent = num(stats.usage_total);
+        renderUsageReport(stats);
         renderUsers(users);
       })
       .catch(function (err) {
@@ -241,6 +288,36 @@
         }
         showMsg(err.message, false);
       });
+  }
+
+  function renderUsageReport(stats) {
+    // Daily bar chart (pure CSS bars). Missing/empty data on an older
+    // server just renders the empty state instead of breaking the page.
+    var daily = Array.isArray(stats.daily) ? stats.daily : [];
+    var max = daily.reduce(function (m, d) { return Math.max(m, num(d && d.total)); }, 0);
+    $('dailyChart').innerHTML = daily.map(function (d) {
+      var total = num(d && d.total);
+      var pct = max > 0 ? Math.max(1, Math.round((total / max) * 100)) : 0;
+      return '<div class="bar' + (total === 0 ? ' zero' : '') + '"' +
+        ' style="height:' + pct + '%"' +
+        ' title="' + esc(fmtDay(d && d.date)) + ': ' + total + '"></div>';
+    }).join('');
+    $('chartFrom').textContent = daily.length ? fmtDay(daily[0].date) : '';
+    $('chartTo').textContent = daily.length ? fmtDay(daily[daily.length - 1].date) : '';
+    $('chartMax').textContent = max > 0 ? '(busiest day: ' + max + ')' : '';
+    $('chartEmpty').classList.toggle('hidden', max > 0);
+
+    var top = Array.isArray(stats.top_users) ? stats.top_users : [];
+    $('topUsersBody').innerHTML = top.map(function (u, i) {
+      return '<tr>' +
+        '<td>' + (i + 1) + '</td>' +
+        '<td><strong>' + esc(u.name || '—') + '</strong><br><span class="muted">' + esc(u.email) + '</span></td>' +
+        '<td>' + num(u.usage_today) + '</td>' +
+        '<td>' + num(u.usage_7d) + '</td>' +
+        '<td>' + num(u.usage_30d) + '</td>' +
+        '<td>' + num(u.usage_total) + '</td>' +
+        '<td>' + fmtDay(u.last_active_date) + '</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="muted">No usage yet.</td></tr>';
   }
 
   function renderPending(users) {
@@ -290,7 +367,12 @@
         '<td>' + esc(u.role) + '</td>' +
         '<td>' + status + '</td>' +
         '<td>' + u.device_count + ' / ' + u.device_limit + '</td>' +
-        '<td>' + u.usage_today + ' / ' + u.usage_total + '</td>' +
+        '<td>' + num(u.usage_today) + ' / ' + num(u.usage_7d) + ' / ' +
+          num(u.usage_30d) + ' / ' + num(u.usage_total) +
+          (u.last_active_date
+            ? '<br><span class="muted">last: ' + esc(fmtDay(u.last_active_date)) + '</span>'
+            : '') +
+        '</td>' +
         '<td>' + fmtDate(u.expires_at) + '</td>' +
         '<td>' + actions + '</td></tr>';
     }).join('') || '<tr><td colspan="7" class="muted">No users match this filter.</td></tr>';

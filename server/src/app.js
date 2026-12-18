@@ -141,6 +141,37 @@ function todayDhaka() {
   }).format(new Date());
 }
 
+// Shift a YYYY-MM-DD date string by whole days (UTC math, so no DST or
+// server-timezone surprises). Used to compute usage-report window bounds
+// in JS and pass them to SQL as plain date-string params, which behaves
+// identically on real Postgres and pg-mem.
+function addDays(dateStr, delta) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+}
+
+// Normalise a DATE value coming back from the driver to YYYY-MM-DD.
+// Real pg parses DATE as a Date at *local* midnight, pg-mem returns one
+// at *UTC* midnight, and some drivers return the string as-is; handle
+// all three without shifting the calendar day.
+function normalizeDateString(value) {
+  if (!value) return null;
+  if (typeof value === 'string') return value.slice(0, 10);
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const pad = (n) => String(n).padStart(2, '0');
+    const isLocalMidnight =
+      value.getHours() === 0 && value.getMinutes() === 0 &&
+      value.getSeconds() === 0 && value.getMilliseconds() === 0;
+    if (isLocalMidnight) {
+      return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+    }
+    return `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
+  }
+  return String(value).slice(0, 10);
+}
+
 function parseDeviceLimit(value, fallback) {
   if (value === undefined || value === null || value === '') return fallback;
   const n = Number(value);
@@ -499,29 +530,39 @@ function createApp({ pool, jwtSecret, autoApprove }) {
       const onlyPending = ['1', 'true'].includes(
         String(req.query.pending || '').toLowerCase()
       );
+      const today = todayDhaka();
       const { rows } = await pool.query(
         `SELECT u.id, u.email, u.name, u.role, u.device_limit, u.active, u.approved,
                 u.expires_at, u.created_at,
                 COALESCE(dc.c, 0) AS device_count,
-                COALESCE(ut.today, 0) AS usage_today,
-                COALESCE(uo.total, 0) AS usage_total
+                COALESCE(ua.usage_today, 0) AS usage_today,
+                COALESCE(ua.usage_7d, 0) AS usage_7d,
+                COALESCE(ua.usage_30d, 0) AS usage_30d,
+                COALESCE(ua.usage_total, 0) AS usage_total,
+                ua.last_active_date
            FROM public.users u
            LEFT JOIN (SELECT user_id, COUNT(*)::int AS c
                         FROM public.devices GROUP BY user_id) dc ON dc.user_id = u.id
-           LEFT JOIN (SELECT user_id, count AS today
-                        FROM public.usage WHERE date = $1) ut ON ut.user_id = u.id
-           LEFT JOIN (SELECT user_id, SUM(count)::int AS total
-                        FROM public.usage GROUP BY user_id) uo ON uo.user_id = u.id
+           LEFT JOIN (SELECT user_id,
+                             COALESCE(SUM(CASE WHEN date = $1 THEN count ELSE 0 END), 0)::int AS usage_today,
+                             COALESCE(SUM(CASE WHEN date >= $2 AND date <= $1 THEN count ELSE 0 END), 0)::int AS usage_7d,
+                             COALESCE(SUM(CASE WHEN date >= $3 AND date <= $1 THEN count ELSE 0 END), 0)::int AS usage_30d,
+                             SUM(count)::int AS usage_total,
+                             MAX(date) AS last_active_date
+                        FROM public.usage GROUP BY user_id) ua ON ua.user_id = u.id
           ${onlyPending ? 'WHERE u.approved = false' : ''}
           ORDER BY u.created_at ASC, u.id ASC`,
-        [todayDhaka()]
+        [today, addDays(today, -6), addDays(today, -29)]
       );
       res.json({
         users: rows.map((u) => ({
           ...publicUser(u),
           device_count: u.device_count,
-          usage_today: u.usage_today,
-          usage_total: u.usage_total,
+          usage_today: Number(u.usage_today) || 0,
+          usage_7d: Number(u.usage_7d) || 0,
+          usage_30d: Number(u.usage_30d) || 0,
+          usage_total: Number(u.usage_total) || 0,
+          last_active_date: normalizeDateString(u.last_active_date),
         })),
       });
     } catch (err) {
@@ -702,9 +743,17 @@ function createApp({ pool, jwtSecret, autoApprove }) {
     }
   });
 
+  // Overview totals + Student Usage Report. All report fields are
+  // additive: usage_7d / usage_30d (overall, last 7 / 30 days including
+  // today, Asia/Dhaka), per_user rows gain usage_7d / usage_30d /
+  // last_active_date, plus top_users (top 10 by usage_30d, then
+  // usage_total; only users who have ever generated usage) and daily
+  // (zero-filled last-30-days series, ascending, ending today).
   admin.get('/stats', async (req, res, next) => {
     try {
       const today = todayDhaka();
+      const start7 = addDays(today, -6);
+      const start30 = addDays(today, -29);
       const totals = await pool.query(
         `SELECT
            (SELECT COUNT(*)::int FROM public.users) AS users,
@@ -712,25 +761,93 @@ function createApp({ pool, jwtSecret, autoApprove }) {
            (SELECT COUNT(*)::int FROM public.users WHERE approved = false) AS pending_users,
            (SELECT COUNT(*)::int FROM public.devices) AS devices,
            COALESCE((SELECT SUM(count)::int FROM public.usage WHERE date = $1), 0) AS usage_today,
+           COALESCE((SELECT SUM(count)::int FROM public.usage
+                      WHERE date >= $2 AND date <= $1), 0) AS usage_7d,
+           COALESCE((SELECT SUM(count)::int FROM public.usage
+                      WHERE date >= $3 AND date <= $1), 0) AS usage_30d,
            COALESCE((SELECT SUM(count)::int FROM public.usage), 0) AS usage_total`,
-        [today]
+        [today, start7, start30]
       );
       const perUser = await pool.query(
         `SELECT u.id, u.email, u.name, u.role, u.active, u.approved, u.expires_at, u.device_limit,
                 COALESCE(dc.c, 0) AS devices,
-                COALESCE(ut.today, 0) AS usage_today,
-                COALESCE(uo.total, 0) AS usage_total
+                COALESCE(ua.usage_today, 0) AS usage_today,
+                COALESCE(ua.usage_7d, 0) AS usage_7d,
+                COALESCE(ua.usage_30d, 0) AS usage_30d,
+                COALESCE(ua.usage_total, 0) AS usage_total,
+                ua.last_active_date
            FROM public.users u
            LEFT JOIN (SELECT user_id, COUNT(*)::int AS c
                         FROM public.devices GROUP BY user_id) dc ON dc.user_id = u.id
-           LEFT JOIN (SELECT user_id, count AS today
-                        FROM public.usage WHERE date = $1) ut ON ut.user_id = u.id
-           LEFT JOIN (SELECT user_id, SUM(count)::int AS total
-                        FROM public.usage GROUP BY user_id) uo ON uo.user_id = u.id
+           LEFT JOIN (SELECT user_id,
+                             COALESCE(SUM(CASE WHEN date = $1 THEN count ELSE 0 END), 0)::int AS usage_today,
+                             COALESCE(SUM(CASE WHEN date >= $2 AND date <= $1 THEN count ELSE 0 END), 0)::int AS usage_7d,
+                             COALESCE(SUM(CASE WHEN date >= $3 AND date <= $1 THEN count ELSE 0 END), 0)::int AS usage_30d,
+                             SUM(count)::int AS usage_total,
+                             MAX(date) AS last_active_date
+                        FROM public.usage GROUP BY user_id) ua ON ua.user_id = u.id
           ORDER BY usage_total DESC, u.id ASC`,
-        [today]
+        [today, start7, start30]
       );
-      res.json({ ...totals.rows[0], date: today, per_user: perUser.rows });
+      const perUserRows = perUser.rows.map((u) => ({
+        ...u,
+        devices: Number(u.devices) || 0,
+        usage_today: Number(u.usage_today) || 0,
+        usage_7d: Number(u.usage_7d) || 0,
+        usage_30d: Number(u.usage_30d) || 0,
+        usage_total: Number(u.usage_total) || 0,
+        last_active_date: normalizeDateString(u.last_active_date),
+      }));
+
+      const topUsers = perUserRows
+        .filter((u) => u.usage_total > 0)
+        .sort(
+          (a, b) =>
+            b.usage_30d - a.usage_30d ||
+            b.usage_total - a.usage_total ||
+            a.id - b.id
+        )
+        .slice(0, 10)
+        .map((u) => ({
+          id: u.id,
+          email: u.email,
+          name: u.name || null,
+          usage_today: u.usage_today,
+          usage_7d: u.usage_7d,
+          usage_30d: u.usage_30d,
+          usage_total: u.usage_total,
+          last_active_date: u.last_active_date,
+        }));
+
+      const dailyRows = await pool.query(
+        `SELECT date, SUM(count)::int AS total
+           FROM public.usage
+          WHERE date >= $1 AND date <= $2
+          GROUP BY date
+          ORDER BY date ASC`,
+        [start30, today]
+      );
+      const dailyByDate = new Map(
+        dailyRows.rows.map((r) => [normalizeDateString(r.date), Number(r.total) || 0])
+      );
+      const daily = [];
+      for (let i = 29; i >= 0; i -= 1) {
+        const date = addDays(today, -i);
+        daily.push({ date, total: dailyByDate.get(date) || 0 });
+      }
+
+      const t = totals.rows[0];
+      res.json({
+        ...t,
+        usage_today: Number(t.usage_today) || 0,
+        usage_7d: Number(t.usage_7d) || 0,
+        usage_30d: Number(t.usage_30d) || 0,
+        usage_total: Number(t.usage_total) || 0,
+        date: today,
+        per_user: perUserRows,
+        top_users: topUsers,
+        daily,
+      });
     } catch (err) {
       next(err);
     }

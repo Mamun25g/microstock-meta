@@ -614,3 +614,197 @@ test('initDb migrates a pre-signup database and is restart-safe', async () => {
     await new Promise((resolve) => server2.close(resolve));
   }
 });
+
+
+// ---------------------------------------------------------------------------
+// Student Usage Report (GET /admin/stats additive fields)
+// ---------------------------------------------------------------------------
+
+function todayDhakaForTest() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function addDaysForTest(dateStr, delta) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+}
+
+let reportStats;
+
+test('usage report: 7d/30d windows, totals and zero-filled daily series', async () => {
+  const today = todayDhakaForTest();
+  const day = (delta) => addDaysForTest(today, delta);
+
+  // Create dedicated users so their per-user numbers are exact, and take
+  // a baseline so overall totals / daily can be asserted as deltas
+  // (earlier tests already recorded some usage today).
+  async function makeUser(email, name) {
+    const created = await req(
+      'POST',
+      '/admin/users',
+      { email, password: 'report-pass', name, device_limit: 1 },
+      adminToken
+    );
+    assert.equal(created.status, 201);
+    return created.data.user.id;
+  }
+  // Tie-break pair created E-then-D on purpose: equal usage_30d, but D
+  // has the larger usage_total, so D must rank first despite the higher id.
+  const idE = await makeUser('report-e@test.local', 'Report E');
+  const idD = await makeUser('report-d@test.local', 'Report D');
+  const idA = await makeUser('report-a@test.local', 'Report A');
+  const idB = await makeUser('report-b@test.local', 'Report B');
+  const idC = await makeUser('report-c@test.local', 'Report C');
+  const idF = await makeUser('report-f@test.local', 'Report F (no usage)');
+
+  const before = (await req('GET', '/admin/stats', undefined, adminToken)).data;
+  const dailyBefore = new Map((before.daily || []).map((d) => [d.date, d.total]));
+
+  // Seed usage rows directly across the window boundaries.
+  async function seed(userId, delta, count) {
+    await pool.query(
+      'INSERT INTO public.usage (user_id, date, count) VALUES ($1, $2, $3)',
+      [userId, day(delta), count]
+    );
+  }
+  // A: today 10, -6d 5 (inside 7d), -7d 100 (outside 7d, inside 30d),
+  //    -29d 7 (inside 30d), -30d 1000 (outside 30d)
+  await seed(idA, 0, 10);
+  await seed(idA, -6, 5);
+  await seed(idA, -7, 100);
+  await seed(idA, -29, 7);
+  await seed(idA, -30, 1000);
+  // B: today 3, yesterday 50
+  await seed(idB, 0, 3);
+  await seed(idB, -1, 50);
+  // C: only old usage, outside both windows
+  await seed(idC, -31, 5000);
+  // D/E: same 30d usage (20 at -2d); D also has 30 from -35d
+  await seed(idD, -2, 20);
+  await seed(idD, -35, 30);
+  await seed(idE, -2, 20);
+  // F: no usage rows at all
+
+  const { status, data } = await req('GET', '/admin/stats', undefined, adminToken);
+  assert.equal(status, 200);
+  reportStats = data;
+
+  const byEmail = (email) => data.per_user.find((u) => u.email === email);
+  const a = byEmail('report-a@test.local');
+  assert.equal(a.usage_today, 10);
+  assert.equal(a.usage_7d, 15); // 10 + 5; the -7d row is excluded
+  assert.equal(a.usage_30d, 122); // 10 + 5 + 100 + 7; the -30d row is excluded
+  assert.equal(a.usage_total, 1122);
+  assert.equal(a.last_active_date, today);
+
+  const b = byEmail('report-b@test.local');
+  assert.equal(b.usage_today, 3);
+  assert.equal(b.usage_7d, 53);
+  assert.equal(b.usage_30d, 53);
+  assert.equal(b.usage_total, 53);
+  assert.equal(b.last_active_date, today);
+
+  const c = byEmail('report-c@test.local');
+  assert.equal(c.usage_today, 0);
+  assert.equal(c.usage_7d, 0);
+  assert.equal(c.usage_30d, 0);
+  assert.equal(c.usage_total, 5000);
+  assert.equal(c.last_active_date, day(-31));
+
+  const f = byEmail('report-f@test.local');
+  assert.equal(f.usage_today, 0);
+  assert.equal(f.usage_7d, 0);
+  assert.equal(f.usage_30d, 0);
+  assert.equal(f.usage_total, 0);
+  assert.equal(f.last_active_date, null);
+
+  // Overall totals move by exactly the seeded in-window amounts.
+  assert.equal(data.usage_today - before.usage_today, 13);
+  assert.equal(data.usage_7d - before.usage_7d, 108); // A15 + B53 + D20 + E20
+  assert.equal(data.usage_30d - before.usage_30d, 215); // A122 + B53 + D20 + E20
+  assert.equal(data.usage_total - before.usage_total, 6245);
+
+  // Daily series: 30 zero-filled days, ascending, ending today (Dhaka).
+  assert.equal(data.daily.length, 30);
+  assert.equal(data.daily[0].date, day(-29));
+  assert.equal(data.daily[29].date, today);
+  assert.equal(data.date, today);
+  for (let i = 0; i < 30; i += 1) {
+    assert.equal(data.daily[i].date, day(i - 29));
+    assert.equal(typeof data.daily[i].total, 'number');
+  }
+  const dailyAfter = new Map(data.daily.map((d) => [d.date, d.total]));
+  const deltaOn = (delta) =>
+    dailyAfter.get(day(delta)) - (dailyBefore.get(day(delta)) || 0);
+  assert.equal(deltaOn(0), 13);
+  assert.equal(deltaOn(-1), 50);
+  assert.equal(deltaOn(-2), 40);
+  assert.equal(deltaOn(-6), 5);
+  assert.equal(deltaOn(-7), 100);
+  assert.equal(deltaOn(-29), 7);
+  assert.equal(deltaOn(-15), 0); // untouched day stays zero-filled
+  assert.equal(dailyAfter.has(day(-30)), false); // outside the series
+});
+
+test('usage report: top_users ordering and /admin/users usage fields', async () => {
+  assert.ok(reportStats, 'previous test seeded the report data');
+  const top = reportStats.top_users;
+  assert.ok(Array.isArray(top));
+  assert.ok(top.length <= 10);
+
+  const emails = top.map((u) => u.email);
+  // Ranked by usage_30d (A 122, B 53), then the 20/20 tie broken by
+  // usage_total (D 50 before E 20), and old-only C (30d = 0, total
+  // 5000) ranks below everyone with recent usage.
+  assert.equal(emails[0], 'report-a@test.local');
+  assert.equal(emails[1], 'report-b@test.local');
+  assert.ok(emails.indexOf('report-d@test.local') < emails.indexOf('report-e@test.local'));
+  assert.ok(emails.indexOf('report-e@test.local') < emails.indexOf('report-c@test.local'));
+  // A user who never generated usage is not a "top student".
+  assert.equal(emails.includes('report-f@test.local'), false);
+
+  const topA = top[0];
+  assert.equal(topA.name, 'Report A');
+  assert.equal(topA.usage_today, 10);
+  assert.equal(topA.usage_7d, 15);
+  assert.equal(topA.usage_30d, 122);
+  assert.equal(topA.usage_total, 1122);
+  assert.equal(topA.last_active_date, todayDhakaForTest());
+
+  // The same additive fields are available on GET /admin/users.
+  const list = await req('GET', '/admin/users', undefined, adminToken);
+  assert.equal(list.status, 200);
+  const a = list.data.users.find((u) => u.email === 'report-a@test.local');
+  assert.equal(a.usage_today, 10);
+  assert.equal(a.usage_7d, 15);
+  assert.equal(a.usage_30d, 122);
+  assert.equal(a.usage_total, 1122);
+  assert.equal(a.last_active_date, todayDhakaForTest());
+  const f = list.data.users.find((u) => u.email === 'report-f@test.local');
+  assert.equal(f.usage_7d, 0);
+  assert.equal(f.usage_30d, 0);
+  assert.equal(f.last_active_date, null);
+});
+
+test('usage report: non-admin is forbidden, anonymous is unauthorized', async () => {
+  const login = await req('POST', '/auth/login', {
+    email: 'report-a@test.local',
+    password: 'report-pass',
+    machine_id: 'report-machine',
+  });
+  assert.equal(login.status, 200);
+
+  const asStudent = await req('GET', '/admin/stats', undefined, login.data.token);
+  assert.equal(asStudent.status, 403);
+  assert.equal(asStudent.data.error, 'forbidden');
+
+  const anon = await req('GET', '/admin/stats');
+  assert.equal(anon.status, 401);
+});
