@@ -36,6 +36,8 @@ async function loadSettings() {
   state.settings = MetaCore.sanitizeSettings(r.settings);
   state.settingsLoaded = true;
   state.hasApiKey = r.hasApiKey;
+  state.apiKeys = r.apiKeys || [];
+  renderApiKeyList();
   $('setGeminiModel').value = state.settings.geminiModel;
   $('setConcurrency').value = MetaCore.clampConcurrency(state.settings.concurrency);
   $('setRpm').value = MetaCore.clampRequestsPerMinute(state.settings.requestsPerMinute);
@@ -83,6 +85,11 @@ async function loadSettings() {
   updateEmbedFolderLabel();
   $('keyState').textContent = r.hasApiKey ? ('(saved: ' + r.keyMasked + (r.encryptionAvailable ? ', encrypted' : '') + ')') : '(no key saved yet)';
   updateGeminiPill();
+}
+function renderApiKeyList() {
+  const el=$('apiKeyList');if(!el)return;
+  const keys=state.apiKeys||[];
+  el.innerHTML=keys.length?keys.map((k,i)=>'<div class="api-key-row"><span><strong>Key '+(i+1)+'</strong> '+esc(k.masked)+'<small>'+esc(k.status)+' · '+Number(k.successCount||0)+' successful / '+Number(k.failureCount||0)+' failed</small></span><span><button class="btn small ghost" data-key-edit="'+esc(k.id)+'">Edit</button> <button class="btn small ghost danger" data-key-remove="'+esc(k.id)+'">Remove</button></span></div>').join(''):'<p class="hint">No additional keys saved yet.</p>';
 }
 function collectSettings() {
   return {
@@ -145,7 +152,8 @@ async function saveSettings(extra) {
   $('setApiKey').value = '';
   state.settings = MetaCore.sanitizeSettings(r.settings);
   state.hasApiKey = r.hasApiKey;
-  $('keyState').textContent = r.hasApiKey ? ('(saved: ' + r.keyMasked + ')') : '(no key saved yet)';
+  state.apiKeys=r.apiKeys||state.apiKeys||[];renderApiKeyList();
+  $('keyState').textContent = r.hasApiKey ? ('(saved: ' + (state.apiKeys.length+' multi-key(s)') + ')') : '(no key saved yet)';
   updateGeminiPill();
   return r;
 }
@@ -1215,6 +1223,23 @@ function bind() {
     if (!authOk) $('settingsModal').classList.add('hidden');
   };
   $('btnClearKey').onclick = async () => { await saveSettings({ clearApiKey: true }); toast('Saved Gemini key removed'); };
+  $('btnAddApiKeys').onclick = async () => {
+    const text=$('setApiKeysBulk').value.trim();if(!text){toast('Paste one or more Gemini API keys first.');return;}
+    try{const r=await window.api.addGeminiKeys(text);state.apiKeys=r.apiKeys||[];state.hasApiKey=r.hasApiKey;$('setApiKeysBulk').value='';renderApiKeyList();updateGeminiPill();toast('Added '+r.added+' key(s). Duplicates: '+r.duplicates+', invalid: '+r.invalid+'. Maximum 15 keys.');}
+    catch(e){toast(e.message||'Could not save API keys.',7000);}
+  };
+  $('btnTestApiKeys').onclick = async () => {
+    $('apiKeyTestStatus').textContent='Testing saved keys…';
+    try{const r=await window.api.testGeminiKeys();state.apiKeys=r.apiKeys||[];renderApiKeyList();const ok=(r.results||[]).filter(x=>x.ok).length;$('apiKeyTestStatus').textContent=ok+' of '+r.results.length+' key(s) passed the test.';}
+    catch(e){$('apiKeyTestStatus').textContent=e.message||'Key test failed.';}
+  };
+  $('apiKeyList').onclick = async e => {
+    const remove=e.target.closest('[data-key-remove]');const edit=e.target.closest('[data-key-edit]');
+    try{
+      if(remove){if(!confirm('Remove this saved API key?'))return;const r=await window.api.removeGeminiKey(remove.dataset.keyRemove);state.apiKeys=r.apiKeys||[];state.hasApiKey=r.hasApiKey;renderApiKeyList();updateGeminiPill();}
+      if(edit){const key=prompt('Enter the replacement Gemini API key. The saved key is never revealed.');if(!key)return;const r=await window.api.replaceGeminiKey({id:edit.dataset.keyEdit,apiKey:key});state.apiKeys=r.apiKeys||[];renderApiKeyList();toast('API key replaced.');}
+    }catch(err){toast(err.message||'Could not update API key.',7000);}
+  };
   $('linkAiStudio').onclick = e => { e.preventDefault(); window.api.openExternal('https://aistudio.google.com/apikey'); };
 
   const dz = $('dropZone');
