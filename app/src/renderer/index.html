@@ -217,10 +217,16 @@
           <h3>Gemini API</h3>
           <label>Gemini API Key <span class="hint" id="keyState"></span>
             <input type="password" id="setApiKey" placeholder="Paste your free key (stored encrypted on this PC)" autocomplete="off"></label>
-          <p class="hint">One key is enough: quota is per project, not per key, so extra keys in the same project do not add quota. Create a free key at <a href="#" id="linkAiStudio">Google AI Studio</a> &mdash; no card required. Never share your key.
-          <button id="btnClearKey" class="btn small ghost danger">Remove saved key</button></p>
+          <p class="hint">Create keys at <a href="#" id="linkAiStudio">Google AI Studio</a>. Keys are encrypted on this PC and never shown again. Keys from the same Google Cloud project share quota; separate projects may have separate quotas. Never share your keys.</p>
+          <button id="btnClearKey" class="btn small ghost danger">Remove legacy single key</button>
+          <h4>Gemini Multi-API Keys (up to 15)</h4>
+          <label>Paste API keys (one per line, or comma separated)
+            <textarea id="setApiKeysBulk" rows="4" placeholder="AIza...&#10;AIza..."></textarea></label>
+          <div class="row"><button id="btnAddApiKeys" class="btn small primary">Add Keys</button><button id="btnTestApiKeys" class="btn small">Test All Keys</button></div>
+          <p class="hint" id="apiKeyTestStatus"></p>
+          <div id="apiKeyList" class="api-key-list"></div>
           <label>Gemini Model <input type="text" id="setGeminiModel"></label>
-          <label>Parallel requests (1&ndash;5) <input type="number" id="setConcurrency" min="1" max="5" step="1"></label>
+          <label>Parallel workers (1&ndash;10) <input type="number" id="setConcurrency" min="1" max="10" step="1"></label>
           <label>Requests per minute <input type="number" id="setRpm" min="1" max="1000" step="1">
             <span class="hint">Free Flash-Lite is about 15/min (default 15). Raise this on a paid tier.</span></label>
         </section>
@@ -270,7 +276,7 @@
         </section>
         <section data-panel="about" class="hidden">
           <h3>About / Updates</h3>
-          <p class="hint">Microstock Meta <strong>v0.8.1</strong> &mdash; updates are delivered from GitHub Releases. Your settings, API key and history are kept during updates.</p>
+          <p class="hint">Microstock Meta <strong>v0.8.2</strong> &mdash; updates are delivered from GitHub Releases. Your settings, API key and history are kept during updates.</p>
           <p><button id="btnCheckUpdates" class="btn primary">Check for Updates</button>
           <button id="btnDownloadUpdate" class="btn hidden">Download update</button>
           <button id="btnRestartUpdate" class="btn success hidden">Restart to update</button></p>
