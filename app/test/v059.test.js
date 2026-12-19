@@ -49,20 +49,20 @@ test('v0.5.9 embed with rating off: no Rating tag', async () => {
 });
 
 test("v0.5.9 What's New: changelog + show-once logic + wiring", () => {
-  assert.strictEqual(core.APP_VERSION, '0.8.1');
-  assert.strictEqual(core.CHANGELOG[0].version, '0.8.1');
+  assert.strictEqual(core.APP_VERSION, '0.8.2');
+  assert.strictEqual(core.CHANGELOG[0].version, '0.8.2');
   assert.ok(core.CHANGELOG.some(e => e.version === '0.5.4'));
   assert.strictEqual(core.shouldShowWhatsNew(''), true);
   assert.strictEqual(core.shouldShowWhatsNew('0.5.8'), true);
-  assert.strictEqual(core.shouldShowWhatsNew('0.8.1'), false);
+  assert.strictEqual(core.shouldShowWhatsNew('0.8.2'), false);
   const html = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/index.html'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/app.js'), 'utf8');
   const main = fs.readFileSync(path.join(__dirname, '..', 'src/main.js'), 'utf8');
   assert.ok(html.includes('whatsNewModal') && html.includes('setFiveStar') && html.includes('btnWhatsNewHelp'));
-  assert.ok(html.includes('v0.8.1'));
+  assert.ok(html.includes('v0.8.2'));
   assert.ok(app.includes('maybeShowWhatsNew') && app.includes('lastSeenVersion'));
   assert.ok(main.includes('fiveStarRating: settings.addFiveStarRating'));
-  assert.strictEqual(require('../package.json').version, '0.8.1');
+  assert.strictEqual(require('../package.json').version, '0.8.2');
 });
 
 test('v0.5.9 batch complete: popup, PC notification with sound, toggle default on', () => {
