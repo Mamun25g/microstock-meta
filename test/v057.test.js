@@ -111,7 +111,7 @@ test('v0.5.7 rename pair sync: AI + JPG outputs share new basename', () => {
 
 test('version is 0.5.7 and AI accepted in main/renderer', () => {
   const pkg = require('../package.json');
-  assert.strictEqual(pkg.version, '0.6.0');
+  assert.strictEqual(pkg.version, '0.6.1');
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
   assert.match(main, /'\.ai'/);
   assert.match(main, /isPdfCompatibleAi/);
