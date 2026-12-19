@@ -264,12 +264,12 @@ test('v0.8.0 version, whats new, help', () => {
   assert.strictEqual(core.APP_VERSION, '0.8.2');
   assert.strictEqual(require('../package.json').version, '0.8.2');
   assert.strictEqual(core.CHANGELOG[0].version, '0.8.2');
-  assert.ok(core.CHANGELOG[1].items.some(i => /account login/i.test(i)));
-  assert.ok(core.CHANGELOG[1].items.some(i => /3 days/.test(i)));
-  assert.ok(core.CHANGELOG[1].items.some(i => /Logout/.test(i)));
+  assert.ok(core.CHANGELOG[2].items.some(i => /account login/i.test(i)));
+  assert.ok(core.CHANGELOG[2].items.some(i => /3 days/.test(i)));
+  assert.ok(core.CHANGELOG[2].items.some(i => /Logout/.test(i)));
   assert.ok(html.includes('v0.8.2'));
   assert.ok(html.includes('Version: v0.8.2'));
-  assert.strictEqual(core.CHANGELOG[1].version, '0.8.0');
+  assert.strictEqual(core.CHANGELOG[2].version, '0.8.0');
   assert.strictEqual(core.shouldShowWhatsNew('0.8.0'), true);
   assert.strictEqual(core.shouldShowWhatsNew('0.8.2'), false);
 });
