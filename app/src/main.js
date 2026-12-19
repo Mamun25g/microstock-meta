@@ -216,7 +216,7 @@ ipcMain.handle('keys:remove', (_e,id) => {
 });
 ipcMain.handle('keys:replace', (_e,req) => {
   const key=String(req&&req.apiKey||'').trim();
-  if(!/^AIza[\\w-]{20,}$/.test(key)) throw new Error('This does not look like a valid Gemini API key.');
+  if(!/^AIza[\w-]{20,}$/.test(key)) throw new Error('This does not look like a valid Gemini API key.');
   const raw=loadSettingsRaw();const list=Array.isArray(raw.geminiApiKeys)?raw.geminiApiKeys:[];
   const item=list.find(k=>k.id===String(req.id));if(!item)throw new Error('API key not found.');
   const stored=encryptSecret(key);Object.assign(item,{enc:stored.enc,encrypted:stored.encrypted,last4:key.slice(-4),successCount:0,failureCount:0,status:'Ready',lastError:''});
