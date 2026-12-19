@@ -203,7 +203,7 @@ ipcMain.handle('keys:addBulk', (_e, text) => {
   for(const key of incoming){
     if(!/^AIza[\w-]{20,}$/.test(key)){invalid++;continue;}
     if(existing.has(key)){duplicates++;continue;}
-    if(list.length>=15) break;
+    if(list.length + (decryptKey(raw) ? 1 : 0) >= 15) break;
     const stored=encryptSecret(key);
     list.push({id:crypto.randomUUID(),enc:stored.enc,encrypted:stored.encrypted,last4:key.slice(-4),successCount:0,failureCount:0,status:'Ready',lastError:''});
     existing.add(key);added++;
@@ -226,7 +226,7 @@ ipcMain.handle('keys:testAll', async () => {
   const raw=loadSettingsRaw();const list=decryptGeminiKeys(raw);const results=[];
   for(const entry of list){
     try{await providers.geminiGenerate({apiKey:entry.key,model:core.sanitizeSettings(raw.settings).geminiModel,prompt:'Return a JSON object with {"ok":true}. No other text.'});
-      persistKeyStats(entry.id,{successCount:entry.successCount+1,status:'Ready',lastError:''});results.push({id:entry.id,ok:true});
+      persistKeyStats(entry.id,{successDelta:1,status:'Ready',lastError:''});results.push({id:entry.id,ok:true});
     }catch(e){const status=Number(e&&e.status)||0;persistKeyStats(entry.id,{failureDelta:1,status:status===429?'Quota limited':'Error',lastError:String(e.message||e).slice(0,180)});results.push({id:entry.id,ok:false,error:String(e.message||e).slice(0,160)});}
   }
   return {results,apiKeys:publicGeminiKeys(loadSettingsRaw())};
