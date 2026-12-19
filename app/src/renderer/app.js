@@ -146,7 +146,7 @@ async function saveSettings(extra) {
   $('setApiKeys').value = '';
   state.settings = MetaCore.sanitizeSettings(r.settings);
   state.hasApiKey = r.hasApiKey;
-  $('keyState').textContent = r.hasApiKey ? ('(saved: ' + r.keyMasked + ')') : '(no key saved yet)';
+  $('keyState').textContent = r.hasApiKey ? ('(' + (r.apiKeyCount || 1) + ' key(s) saved: ' + r.keyMasked + ')') : '(no key saved yet)';
   updateGeminiPill();
   return r;
 }
