@@ -71,7 +71,12 @@ function persistKeyStats(id, patch) {
   const raw=loadSettingsRaw();
   const list=Array.isArray(raw.geminiApiKeys)?raw.geminiApiKeys:[];
   const item=list.find(k=>k.id===id);
-  if(item){Object.assign(item,patch);raw.geminiApiKeys=list;writeSettingsRaw(raw);}
+  if(item){
+    if(patch.successDelta)item.successCount=(Number(item.successCount)||0)+patch.successDelta;
+    if(patch.failureDelta)item.failureCount=(Number(item.failureCount)||0)+patch.failureDelta;
+    const next=Object.assign({},patch);delete next.successDelta;delete next.failureDelta;
+    Object.assign(item,next);raw.geminiApiKeys=list;writeSettingsRaw(raw);
+  }
 }
 let geminiKeyCursor=0;
 function geminiKeyPool(raw) {
@@ -89,12 +94,12 @@ async function callGeminiWithRotation(prompt, req, settings, raw) {
     const entry=keys[(start+offset)%keys.length];
     try {
       const result=await callGemini(prompt,req,settings,entry.key);
-      if(entry.id!=='legacy') persistKeyStats(entry.id,{successCount:entry.successCount+1,status:'Ready',lastError:''});
+      if(entry.id!=='legacy') persistKeyStats(entry.id,{successDelta:1,status:'Ready',lastError:''});
       return result;
     } catch(e) {
       lastError=e;
       const status=Number(e && e.status)||0;
-      if(entry.id!=='legacy') persistKeyStats(entry.id,{failureCount:entry.failureCount+1,
+      if(entry.id!=='legacy') persistKeyStats(entry.id,{failureDelta:1,
         status:status===429?'Quota limited':([400,403].includes(status)?'Check key / project':'Error'),
         lastError:String(e.message||e).slice(0,180)});
       if(![400,403,429].includes(status)) throw e;
@@ -222,7 +227,7 @@ ipcMain.handle('keys:testAll', async () => {
   for(const entry of list){
     try{await providers.geminiGenerate({apiKey:entry.key,model:core.sanitizeSettings(raw.settings).geminiModel,prompt:'Return a JSON object with {"ok":true}. No other text.'});
       persistKeyStats(entry.id,{successCount:entry.successCount+1,status:'Ready',lastError:''});results.push({id:entry.id,ok:true});
-    }catch(e){const status=Number(e&&e.status)||0;persistKeyStats(entry.id,{failureCount:entry.failureCount+1,status:status===429?'Quota limited':'Error',lastError:String(e.message||e).slice(0,180)});results.push({id:entry.id,ok:false,error:String(e.message||e).slice(0,160)});}
+    }catch(e){const status=Number(e&&e.status)||0;persistKeyStats(entry.id,{failureDelta:1,status:status===429?'Quota limited':'Error',lastError:String(e.message||e).slice(0,180)});results.push({id:entry.id,ok:false,error:String(e.message||e).slice(0,160)});}
   }
   return {results,apiKeys:publicGeminiKeys(loadSettingsRaw())};
 });
