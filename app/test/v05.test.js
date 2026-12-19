@@ -6,14 +6,14 @@ const path = require('path');
 const updater = require('../src/lib/updater');
 const pkg = require('../package.json');
 
-test('v0.5.7 publish config targets Mamun25g/microstock-meta GitHub releases', () => {
+test('v0.5.7 publish config targets Mamun25g/microstock-meta-by-mamun GitHub releases', () => {
   assert.match(pkg.version, /^0\.[5678]\.\d+$/);
   const pub = pkg.build.publish[0];
   assert.strictEqual(pub.provider, 'github');
   assert.strictEqual(pub.owner, 'Mamun25g');
-  assert.strictEqual(pub.repo, 'microstock-meta');
+  assert.strictEqual(pub.repo, 'microstock-meta-by-mamun');
   assert.strictEqual(updater.UPDATE_OWNER, 'Mamun25g');
-  assert.strictEqual(updater.UPDATE_REPO, 'microstock-meta');
+  assert.strictEqual(updater.UPDATE_REPO, 'microstock-meta-by-mamun');
 });
 
 test('NSIS installer is per-user assisted with desktop shortcut; zip kept', () => {
