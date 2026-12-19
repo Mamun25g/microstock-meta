@@ -138,11 +138,11 @@ test('v0.7.2 shortcuts + seasonal presets', () => {
 });
 
 test("v0.7.2 version + What's New entry", () => {
-  assert.strictEqual(core.APP_VERSION, '0.8.1');
-  assert.strictEqual(core.CHANGELOG[0].version, '0.8.1');
+  assert.strictEqual(core.APP_VERSION, '0.8.2');
+  assert.strictEqual(core.CHANGELOG[0].version, '0.8.2');
   const e070 = core.CHANGELOG.find(e => e.version === '0.7.0');
   assert.ok(e070.items.some(i => /Reverse Prompt/.test(i)));
   assert.ok(e070.items.some(i => /Watch Folder/.test(i)));
-  assert.strictEqual(require('../package.json').version, '0.8.1');
-  assert.ok(html.includes('v0.8.1'));
+  assert.strictEqual(require('../package.json').version, '0.8.2');
+  assert.ok(html.includes('v0.8.2'));
 });
