@@ -4,6 +4,10 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: payload => ipcRenderer.invoke('settings:save', payload),
+  addGeminiKeys: text => ipcRenderer.invoke('keys:addBulk', text),
+  removeGeminiKey: id => ipcRenderer.invoke('keys:remove', id),
+  replaceGeminiKey: req => ipcRenderer.invoke('keys:replace', req),
+  testGeminiKeys: () => ipcRenderer.invoke('keys:testAll'),
   authLogin: req => ipcRenderer.invoke('auth:login', req),
   authSignup: req => ipcRenderer.invoke('auth:signup', req),
   authLogout: () => ipcRenderer.invoke('auth:logout'),
