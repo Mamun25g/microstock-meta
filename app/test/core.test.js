@@ -211,7 +211,7 @@ test('queue: persistent 429 exhausts backoff retries and fails item cleanly', as
 
 test('speed settings clamp to safe ranges', () => {
   assert.strictEqual(core.clampConcurrency(0), 1);
-  assert.strictEqual(core.clampConcurrency(99), 5);
+  assert.strictEqual(core.clampConcurrency(99), 10);
   assert.strictEqual(core.clampConcurrency('x'), core.DEFAULTS.concurrency);
   assert.strictEqual(core.clampRequestsPerMinute(0), core.DEFAULTS.requestsPerMinute);
   assert.strictEqual(core.clampRequestsPerMinute(15), 15);
