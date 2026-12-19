@@ -26,9 +26,10 @@
     'cool','nice','awesome','amazing','beautiful image','best image','top quality','premium quality'
   ];
 
-  const APP_VERSION = '0.8.1';
-  /* What's New changelog (v0.8.1): shown once per version after update. */
+  const APP_VERSION = '0.8.2';
+  /* What's New changelog (v0.8.2): shown once per version after update. */
   const CHANGELOG = [
+    { version: '0.8.2', items: ['Gemini Multi-API: securely save up to 15 API keys on this PC, add keys in bulk, test, edit or remove them.', 'Automatic round-robin key rotation distributes requests across saved keys. On quota/rate-limit responses the app tries another key before retrying.', 'Parallel workers can be set from 1 to 10. Key status and successful/failed request counts are shown in Settings. Existing single-key settings continue to work.'] },
     { version: '0.8.1', items: ['Sign Up is now on the sign-in screen: new users can create an account with name, email and password from the Sign Up tab instead of waiting for the administrator to create it.', 'New accounts wait for administrator approval: after signing up you will see "Account created, waiting for approval", and sign-in works once the account is approved (or immediately, if the server auto-approves).', 'Clear sign-up messages for an email that already has an account, a weak or short password, a pending approval, and an unreachable account server.'] },
     { version: '0.8.0', items: ['Optional account login: set an Account Server URL in Settings \u2192 Account / Login and the app asks for email + password on launch. Leave the URL empty (default) and no login is needed, exactly as before.', 'When signed in, the bottom bar shows your name/email, account expiry (or No expiry) and a Logout button. Each PC is registered as one device, so device limits on the server are respected.', 'If the account server cannot be reached, a signed-in PC keeps working offline for up to 3 days from the last successful check (unless the account itself has expired).', 'Successful generations are counted to the account server automatically in batches, so usage can be tracked per account.'] },
     { version: '0.7.2', items: ['New Regenerate Failed button beside Generate All: after a batch, retry only the files that failed \u2014 successful files are left untouched.', 'The button shows how many files failed, e.g. Regenerate Failed (12), and is enabled only when there are failures to retry.', 'New Show Failed Only filter: see just the failed cards so you can check their errors before retrying.'] },
@@ -93,7 +94,7 @@
     customInstructions: '',
     bannedWords: DEFAULT_BANNED_WORDS.join(', '),
     seededBannedV1: true,
-    concurrency: 3, // parallel requests (1-5); free tier is rate-limited, paid can go higher
+    concurrency: 10, // v0.8.2: parallel workers (1-10), bounded by project quotas
     requestsPerMinute: 15, // Gemini pacing cap; free Flash-Lite ~15/min, raise on paid tier
     embedOutputFolder: '', // '' = "embedded" subfolder next to each original
     embedOverwrite: false, // false = write copies, originals untouched (safe default)
@@ -725,7 +726,7 @@
   function clampConcurrency(v) {
     const n = parseInt(v, 10);
     if (!Number.isFinite(n)) return DEFAULTS.concurrency;
-    return Math.min(5, Math.max(1, n));
+    return Math.min(10, Math.max(1, n));
   }
   function clampRequestsPerMinute(v) {
     const n = Number(v);
@@ -737,12 +738,12 @@
   }
 
   /**
-   * Batch queue (Gemini only): `concurrency` workers (1-5) sharing one
+   * Batch queue (Gemini only): `concurrency` workers (1-10) sharing one
    * Gemini rate limiter (requestsPerMinute cap on request starts).
    * Pause/stop, one malformed-output retry, and 429 backoff retries so a
    * per-minute limit degrades gracefully instead of failing the item.
-   * Note: quota is per Google project, not per API key — one key is enough;
-   * speed comes from concurrency + pacing within the tier's limits.
+   * Note: quota is per Google project, not per API key. Keys from the same
+   * project share quota; use separate projects for independent project quotas.
    * providers: { gemini(item)->rawText } (a bare function also works)
    * control: { paused:bool, stopped:bool }
    * callbacks: { onItem(item), onProgress(done,total) }
