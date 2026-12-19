@@ -215,12 +215,12 @@
         </section>
         <section data-panel="api" class="hidden">
           <h3>Gemini API</h3>
-          <label>Gemini API Key <span class="hint" id="keyState"></span>
-            <input type="password" id="setApiKey" placeholder="Paste your free key (stored encrypted on this PC)" autocomplete="off"></label>
-          <p class="hint">One key is enough: quota is per project, not per key, so extra keys in the same project do not add quota. Create a free key at <a href="#" id="linkAiStudio">Google AI Studio</a> &mdash; no card required. Never share your key.
-          <button id="btnClearKey" class="btn small ghost danger">Remove saved key</button></p>
+          <label>Gemini API Keys <span class="hint" id="keyState"></span>
+            <textarea id="setApiKeys" rows="5" placeholder="Paste API keys, one per line. Up to 15 keys."></textarea></label>
+          <p class="hint">Keys are encrypted on this PC using Windows secure storage when available. On HTTP 429 rate-limit responses, the app tries the next saved key. Keys from the same Google Cloud project share that project's quota; adding keys does not multiply quota. Create keys at <a href="#" id="linkAiStudio">Google AI Studio</a>. Never share your keys.
+          <button id="btnClearKey" class="btn small ghost danger">Remove all saved keys</button></p>
           <label>Gemini Model <input type="text" id="setGeminiModel"></label>
-          <label>Parallel requests (1&ndash;5) <input type="number" id="setConcurrency" min="1" max="5" step="1"></label>
+          <label>Parallel requests (1&ndash;10) <input type="number" id="setConcurrency" min="1" max="10" step="1"></label>
           <label>Requests per minute <input type="number" id="setRpm" min="1" max="1000" step="1">
             <span class="hint">Free Flash-Lite is about 15/min (default 15). Raise this on a paid tier.</span></label>
         </section>
