@@ -726,7 +726,7 @@
   function clampConcurrency(v) {
     const n = parseInt(v, 10);
     if (!Number.isFinite(n)) return DEFAULTS.concurrency;
-    return Math.min(10, Math.max(1, n));
+    return Math.min(5, Math.max(1, n));
   }
   function clampRequestsPerMinute(v) {
     const n = Number(v);
