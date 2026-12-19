@@ -77,14 +77,14 @@ test('v0.7.2 wiring: prominent button, count, enable rule, filter chip', () => {
 });
 
 test('v0.7.2 version, whats new, help', () => {
-  assert.strictEqual(core.APP_VERSION, '0.8.1');
-  assert.strictEqual(require('../package.json').version, '0.8.1');
+  assert.strictEqual(core.APP_VERSION, '0.8.2');
+  assert.strictEqual(require('../package.json').version, '0.8.2');
   const e072 = core.CHANGELOG.find(e => e.version === '0.7.2');
   assert.ok(e072.items.some(i => /Regenerate Failed/.test(i)));
   assert.ok(e072.items.some(i => /Show Failed Only/.test(i)));
-  assert.ok(html.includes('v0.8.1'));
-  assert.ok(html.includes('Version: v0.8.1'));
+  assert.ok(html.includes('v0.8.2'));
+  assert.ok(html.includes('Version: v0.8.2'));
   assert.ok(/Regenerate Failed<\/strong> button beside Generate All retries only/.test(html));
   assert.strictEqual(core.shouldShowWhatsNew('0.7.2'), true);
-  assert.strictEqual(core.shouldShowWhatsNew('0.8.1'), false);
+  assert.strictEqual(core.shouldShowWhatsNew('0.8.2'), false);
 });
