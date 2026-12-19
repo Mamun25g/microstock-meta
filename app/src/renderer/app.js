@@ -141,7 +141,7 @@ async function saveSettings(extra) {
     delete payload.accountServerUrl;
   }
   const keysText = $('setApiKeys').value.trim();
-  if (keysText) payload.apiKeys = keysText.split(/\\r?\\n|[,;]+/).map(k => k.trim()).filter(Boolean);
+  if (keysText) payload.apiKeys = keysText.split(/[\r\n,;]+/).map(k => k.trim()).filter(Boolean);
   const r = await window.api.saveSettings(payload);
   $('setApiKeys').value = '';
   state.settings = MetaCore.sanitizeSettings(r.settings);
