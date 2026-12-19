@@ -58,18 +58,18 @@ test('v0.7.2 view switching: home when empty, results when files added', () => {
 });
 
 test("v0.7.2 version + What's New entry", () => {
-  assert.strictEqual(core.APP_VERSION, '0.8.1');
-  assert.strictEqual(core.CHANGELOG[0].version, '0.8.1');
+  assert.strictEqual(core.APP_VERSION, '0.8.2');
+  assert.strictEqual(core.CHANGELOG[0].version, '0.8.2');
   assert.ok(core.CHANGELOG.find(e=>e.version==='0.6.0').items.some(i => /start screen/i.test(i)));
-  assert.strictEqual(require('../package.json').version, '0.8.1');
-  assert.ok(html.includes('v0.8.1'));
+  assert.strictEqual(require('../package.json').version, '0.8.2');
+  assert.ok(html.includes('v0.8.2'));
 });
 
 test('v0.7.2 bottom bar: status left, version + Upgrade right, Upgrade checks updates', () => {
   for (const id of ['bottomBar', 'bottomStatus', 'bottomDot', 'btnUpgrade']) {
     assert.ok(html.includes('id="' + id + '"'), id);
   }
-  assert.ok(html.includes('Version: v0.8.1'));
+  assert.ok(html.includes('Version: v0.8.2'));
   assert.ok(app.includes("$('btnUpgrade').onclick = upgradeToLatest"));
   assert.ok(app.includes('You are on the latest version'));
   assert.ok(app.includes('Gemini key saved'));
