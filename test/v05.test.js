@@ -6,14 +6,14 @@ const path = require('path');
 const updater = require('../src/lib/updater');
 const pkg = require('../package.json');
 
-test('v0.5.7 publish config targets Mamun25g/microstock-meta GitHub releases', () => {
+test('v0.6.1 publish config targets the dedicated Mamun by Mamun GitHub releases', () => {
   assert.match(pkg.version, /^0\.(?:5\.\d+|6\.0)$/);
   const pub = pkg.build.publish[0];
   assert.strictEqual(pub.provider, 'github');
   assert.strictEqual(pub.owner, 'Mamun25g');
-  assert.strictEqual(pub.repo, 'microstock-meta');
+  assert.strictEqual(pub.repo, 'microstock-meta-by-mamun');
   assert.strictEqual(updater.UPDATE_OWNER, 'Mamun25g');
-  assert.strictEqual(updater.UPDATE_REPO, 'microstock-meta');
+  assert.strictEqual(updater.UPDATE_REPO, 'microstock-meta-by-mamun');
 });
 
 test('NSIS installer is per-user assisted with desktop shortcut; zip kept', () => {
@@ -44,8 +44,8 @@ test('friendly update errors: 404, offline, checksum, generic — no stack trace
 });
 
 test('update support guard: installed Windows only, portable explained', () => {
-  assert.strictEqual(updater.updateSupport({ isPackaged: true, platform: 'win32' }).supported, false);
-  assert.match(updater.updateSupport({ isPackaged: true, platform: 'win32' }).reason, /separate Microstock Meta by Mamun release channel/);
+  assert.strictEqual(updater.updateSupport({ isPackaged: true, platform: 'win32' }).supported, true);
+  assert.strictEqual(updater.updateSupport({ isPackaged: true, platform: 'win32' }).reason, '');
   assert.strictEqual(updater.updateSupport({ isPackaged: false, platform: 'win32' }).supported, false);
   assert.match(updater.updateSupport({ isPackaged: true, platform: 'win32', isPortable: true }).reason, /portable/);
   assert.strictEqual(updater.updateSupport({ isPackaged: true, platform: 'linux' }).supported, false);
@@ -59,6 +59,6 @@ test('UI has Check for Updates in Settings and Help, restart prompt, English onl
   assert.ok(html.includes('v' + pkg.version));
   assert.ok(!/[\u0980-\u09FF]/.test(html));
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
-  assert.match(main, /function updateSupport\(\)[\s\S]*?return \{ supported: false, reason: 'Automatic updates will be enabled when the separate Microstock Meta by Mamun release channel is published\.' \};/, 'Mamun edition must not consume Muse AI releases before its own release feed exists');
+  assert.match(main, /function updateSupport\(\)[\s\S]*?updaterLib\.updateSupport\(/, 'main process must use the dedicated updater support guard');
   assert.ok(!/[\u0980-\u09FF]/.test(main));
 });
