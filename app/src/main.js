@@ -51,6 +51,57 @@ function decryptKey(raw) {
   if (!raw || !raw.apiKeyEnc) return '';
   return decryptSecret(raw.apiKeyEnc, raw.keyEncrypted);
 }
+
+/* v0.8.2 Gemini multi-key vault. API keys are encrypted individually with
+ * Electron safeStorage and never returned to the renderer. */
+function decryptGeminiKeys(raw) {
+  const list = Array.isArray(raw && raw.geminiApiKeys) ? raw.geminiApiKeys : [];
+  return list.map(k => ({
+    id: String(k.id || ''), key: decryptSecret(k.enc, k.encrypted),
+    last4: String(k.last4 || ''), successCount: Number(k.successCount) || 0,
+    failureCount: Number(k.failureCount) || 0, status: String(k.status || 'Ready'),
+    lastError: String(k.lastError || '')
+  })).filter(k => k.key);
+}
+function publicGeminiKeys(raw) {
+  return decryptGeminiKeys(raw).map(k => ({ id:k.id, masked:'••••••••'+k.last4,
+    successCount:k.successCount, failureCount:k.failureCount, status:k.status, lastError:k.lastError }));
+}
+function persistKeyStats(id, patch) {
+  const raw=loadSettingsRaw();
+  const list=Array.isArray(raw.geminiApiKeys)?raw.geminiApiKeys:[];
+  const item=list.find(k=>k.id===id);
+  if(item){Object.assign(item,patch);raw.geminiApiKeys=list;writeSettingsRaw(raw);}
+}
+let geminiKeyCursor=0;
+function geminiKeyPool(raw) {
+  const list=decryptGeminiKeys(raw);
+  const legacy=decryptKey(raw);
+  if(legacy && !list.some(k=>k.key===legacy)) list.unshift({id:'legacy',key:legacy,last4:legacy.slice(-4),successCount:0,failureCount:0,status:'Legacy'});
+  return list;
+}
+async function callGeminiWithRotation(prompt, req, settings, raw) {
+  const keys=geminiKeyPool(raw);
+  if(!keys.length) throw new Error('No Gemini API key saved. Add one or more keys in Settings.');
+  const start=geminiKeyCursor++ % keys.length;
+  let lastError=null;
+  for(let offset=0;offset<keys.length;offset++){
+    const entry=keys[(start+offset)%keys.length];
+    try {
+      const result=await callGemini(prompt,req,settings,entry.key);
+      if(entry.id!=='legacy') persistKeyStats(entry.id,{successCount:entry.successCount+1,status:'Ready',lastError:''});
+      return result;
+    } catch(e) {
+      lastError=e;
+      const status=Number(e && e.status)||0;
+      if(entry.id!=='legacy') persistKeyStats(entry.id,{failureCount:entry.failureCount+1,
+        status:status===429?'Quota limited':([400,403].includes(status)?'Check key / project':'Error'),
+        lastError:String(e.message||e).slice(0,180)});
+      if(![400,403,429].includes(status)) throw e;
+    }
+  }
+  throw lastError || new Error('All Gemini API keys failed. Check key status and project quotas.');
+}
 function writeSettingsRaw(raw) {
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
   fs.writeFileSync(settingsPath(), JSON.stringify(raw, null, 2));
@@ -60,7 +111,8 @@ function publicSettings() {
   const raw = loadSettingsRaw();
   const s = core.sanitizeSettings(raw.settings);
   const key = decryptKey(raw);
-  return { settings: s, hasApiKey: !!key, keyMasked: key ? '••••••••' + key.slice(-4) : '', encryptionAvailable: safeStorage.isEncryptionAvailable() };
+  const apiKeys = publicGeminiKeys(raw);
+  return { settings: s, hasApiKey: !!key || apiKeys.length>0, keyMasked: key ? '••••••••' + key.slice(-4) : '', apiKeys, encryptionAvailable: safeStorage.isEncryptionAvailable() };
 }
 
 function saveSettings(payload) {
@@ -135,6 +187,44 @@ ipcMain.handle('settings:save', (_e, payload) => {
   const r = saveSettings(payload || {});
   applyWatchSettings();
   return r;
+});
+
+ipcMain.handle('keys:addBulk', (_e, text) => {
+  const raw=loadSettingsRaw();
+  const list=Array.isArray(raw.geminiApiKeys)?raw.geminiApiKeys:[];
+  const existing=new Set(decryptGeminiKeys(raw).map(k=>k.key));
+  const incoming=String(text||'').split(/[\\r\\n,;]+/).map(s=>s.trim()).filter(Boolean);
+  let added=0, duplicates=0, invalid=0;
+  for(const key of incoming){
+    if(!/^AIza[\\w-]{20,}$/.test(key)){invalid++;continue;}
+    if(existing.has(key)){duplicates++;continue;}
+    if(list.length>=15) break;
+    const stored=encryptSecret(key);
+    list.push({id:crypto.randomUUID(),enc:stored.enc,encrypted:stored.encrypted,last4:key.slice(-4),successCount:0,failureCount:0,status:'Ready',lastError:''});
+    existing.add(key);added++;
+  }
+  raw.geminiApiKeys=list;writeSettingsRaw(raw);
+  return Object.assign(publicSettings(),{added,duplicates,invalid,limit:15});
+});
+ipcMain.handle('keys:remove', (_e,id) => {
+  const raw=loadSettingsRaw();raw.geminiApiKeys=(Array.isArray(raw.geminiApiKeys)?raw.geminiApiKeys:[]).filter(k=>k.id!==String(id));writeSettingsRaw(raw);return publicSettings();
+});
+ipcMain.handle('keys:replace', (_e,req) => {
+  const key=String(req&&req.apiKey||'').trim();
+  if(!/^AIza[\\w-]{20,}$/.test(key)) throw new Error('This does not look like a valid Gemini API key.');
+  const raw=loadSettingsRaw();const list=Array.isArray(raw.geminiApiKeys)?raw.geminiApiKeys:[];
+  const item=list.find(k=>k.id===String(req.id));if(!item)throw new Error('API key not found.');
+  const stored=encryptSecret(key);Object.assign(item,{enc:stored.enc,encrypted:stored.encrypted,last4:key.slice(-4),successCount:0,failureCount:0,status:'Ready',lastError:''});
+  raw.geminiApiKeys=list;writeSettingsRaw(raw);return publicSettings();
+});
+ipcMain.handle('keys:testAll', async () => {
+  const raw=loadSettingsRaw();const list=decryptGeminiKeys(raw);const results=[];
+  for(const entry of list){
+    try{await providers.geminiGenerate({apiKey:entry.key,model:core.sanitizeSettings(raw.settings).geminiModel,prompt:'Return a JSON object with {"ok":true}. No other text.'});
+      persistKeyStats(entry.id,{successCount:entry.successCount+1,status:'Ready',lastError:''});results.push({id:entry.id,ok:true});
+    }catch(e){const status=Number(e&&e.status)||0;persistKeyStats(entry.id,{failureCount:entry.failureCount+1,status:status===429?'Quota limited':'Error',lastError:String(e.message||e).slice(0,180)});results.push({id:entry.id,ok:false,error:String(e.message||e).slice(0,160)});}
+  }
+  return {results,apiKeys:publicGeminiKeys(loadSettingsRaw())};
 });
 
 /* ---------- Account login (v0.8.0, Sign Up v0.8.1) ----------
@@ -509,7 +599,7 @@ ipcMain.handle('ai:generate', async (_e, req) => {
   const raw = loadSettingsRaw();
   const settings = core.sanitizeSettings(Object.assign({}, raw.settings || {}, (req && req.settings) || {}));
   const prompt = core.buildPrompt(settings, (req && (req.filename || req.fileType)) || '');
-  return callGemini(prompt, req || {}, settings, decryptKey(raw));
+  return callGeminiWithRotation(prompt, req || {}, settings, raw);
 });
 
 /* Reverse Prompt Generator (v0.7.0): image -> 60-70 word AI prompt. */
@@ -517,7 +607,7 @@ ipcMain.handle('ai:reversePrompt', async (_e, req) => {
   assertCanGenerate();
   const raw = loadSettingsRaw();
   const settings = core.sanitizeSettings(raw.settings);
-  const text = await callGemini(core.buildReversePrompt(), req || {}, settings, decryptKey(raw));
+  const text = await callGeminiWithRotation(core.buildReversePrompt(), req || {}, settings, raw);
   return core.cleanReversePrompt(text);
 });
 
