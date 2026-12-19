@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   test-and-build:
@@ -35,7 +36,22 @@ jobs:
         run: npm ci
 
       - name: Run automated tests
-        run: npm test
+        shell: pwsh
+        run: |
+          npm test *> test-output.log
+          $testExit = $LASTEXITCODE
+          Get-Content test-output.log
+          if ($testExit -ne 0) { exit $testExit }
+
+      - name: Report test failure details (temporary diagnostic)
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          $log = Get-Content test-output.log -Tail 120 | Out-String
+          gh pr comment $env:PR_NUMBER --repo $env:GH_REPO --body ("Automated test failure details:`n```text`n" + $log + "`n```")
 
       - name: Build and publish Windows installer for version tags
         if: startsWith(github.ref, 'refs/tags/')
