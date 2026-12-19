@@ -37,6 +37,7 @@ async function loadSettings() {
   state.settingsLoaded = true;
   state.hasApiKey = r.hasApiKey;
   $('setGeminiModel').value = state.settings.geminiModel;
+  $('setApiKeys').value = '';
   $('setConcurrency').value = MetaCore.clampConcurrency(state.settings.concurrency);
   $('setRpm').value = MetaCore.clampRequestsPerMinute(state.settings.requestsPerMinute);
   const st = state.settings;
@@ -81,7 +82,7 @@ async function loadSettings() {
   $('setEmbedBackup').checked = state.settings.embedBackup !== false;
   $('chkEmbedOverwrite').checked = !!state.settings.embedOverwrite;
   updateEmbedFolderLabel();
-  $('keyState').textContent = r.hasApiKey ? ('(saved: ' + r.keyMasked + (r.encryptionAvailable ? ', encrypted' : '') + ')') : '(no key saved yet)';
+  $('keyState').textContent = r.hasApiKey ? ('(' + (r.apiKeyCount || 1) + ' key(s) saved: ' + r.keyMasked + (r.encryptionAvailable ? ', encrypted' : '') + ')') : '(no key saved yet)';
   updateGeminiPill();
 }
 function collectSettings() {
@@ -139,13 +140,13 @@ async function saveSettings(extra) {
     payload.settings.accountServerUrl = MetaCore.normalizeServerUrl(extra.accountServerUrl);
     delete payload.accountServerUrl;
   }
-  const key = $('setApiKey').value.trim();
-  if (key) payload.apiKey = key;
+  const keysText = $('setApiKeys').value.trim();
+  if (keysText) payload.apiKeys = keysText.split(/[\r\n,;]+/).map(k => k.trim()).filter(Boolean);
   const r = await window.api.saveSettings(payload);
-  $('setApiKey').value = '';
+  $('setApiKeys').value = '';
   state.settings = MetaCore.sanitizeSettings(r.settings);
   state.hasApiKey = r.hasApiKey;
-  $('keyState').textContent = r.hasApiKey ? ('(saved: ' + r.keyMasked + ')') : '(no key saved yet)';
+  $('keyState').textContent = r.hasApiKey ? ('(' + (r.apiKeyCount || 1) + ' key(s) saved: ' + r.keyMasked + ')') : '(no key saved yet)';
   updateGeminiPill();
   return r;
 }
@@ -1214,7 +1215,7 @@ function bind() {
     const authOk = await checkAuth();
     if (!authOk) $('settingsModal').classList.add('hidden');
   };
-  $('btnClearKey').onclick = async () => { await saveSettings({ clearApiKey: true }); toast('Saved Gemini key removed'); };
+  $('btnClearKey').onclick = async () => { await saveSettings({ clearApiKey: true }); toast('All saved Gemini keys removed'); };
   $('linkAiStudio').onclick = e => { e.preventDefault(); window.api.openExternal('https://aistudio.google.com/apikey'); };
 
   const dz = $('dropZone');
