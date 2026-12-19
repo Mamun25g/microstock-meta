@@ -11,7 +11,7 @@
   <div class="brand">
     <img class="logo" src="../assets/icon.png" alt="Microstock Meta">
     <div>
-      <h1>Microstock Meta <span class="ver">v0.8.1</span></h1>
+      <h1>Microstock Meta <span class="ver">v0.8.2</span></h1>
       <p>Title &bull; Description &bull; Keywords &mdash; Gemini</p>
     </div>
   </div>
@@ -348,7 +348,7 @@
     <div class="modal-head"><h2>Help</h2><button id="btnCloseHelp" class="btn ghost small">&#10005; Close</button></div>
     <div class="help-body">
       <p><strong>1.</strong> Add JPG / PNG / WebP / SVG / EPS / AI / MP4 / MOV files with Add Files, Add Folder, or drag &amp; drop. For MP4/MOV videos, the clip itself is sent to Gemini for metadata generation; Embed writes the metadata into a copy of the video file. An EPS or Illustrator AI file pairs automatically with a JPG of the same name; without one, Ghostscript renders the preview (see Settings &rarr; EPS / Embed for its status). AI files must be PDF-compatible (Illustrator default).</p>
-      <p><strong>2.</strong> Add your free Gemini API key in Settings (one key is enough) and set AI Parameters: title length (default Fixed 96), description (190), keyword count (50), periods, and more.</p>
+      <p><strong>2.</strong> Add one or more Gemini API keys in Settings; keys rotate automatically and set AI Parameters: title length (default Fixed 96), description (190), keyword count (50), periods, and more.</p>
       <p><strong>3.</strong> Click Generate All. On each card you can edit the title, description and keywords, with word/character counts and Copy buttons. &#8635; regenerates one file; + fetches more keywords. Each card also shows a quality check (keyword count, title length, duplicates, banned words, main words in the first 10 keywords) and warns if two designs in the batch look near-identical.</p>
       <p><strong>4.</strong> Embed Metadata writes the metadata into copies of your files (originals stay untouched) and creates a JPG copy for EPS/AI files. Categories are never embedded &mdash; they live in CSV files only.</p>
       <p><strong>5.</strong> After editing, <strong>Save All Changes</strong> writes the new metadata back into the output files. <strong>Bulk Edit</strong> does find/replace and keyword add/remove across files; <strong>Cleanup</strong> removes duplicate and banned keywords and fixes spacing and periods; <strong>Rename Files</strong> names files from the title or description; <strong>View Result</strong> opens the output folder.</p>
@@ -408,7 +408,7 @@
   <span class="bottom-left"><span id="bottomDot" class="bottom-dot"></span><span id="bottomStatus">Status: checking&hellip;</span><span id="watchStatus" class="watch-status"></span></span>
   <span class="bottom-right"><span id="bottomAccount" class="bottom-account hidden"></span>
   <button id="btnLogout" class="btn small ghost hidden">Logout</button>
-  <span class="bottom-version">Version: v0.8.1</span>
+  <span class="bottom-version">Version: v0.8.2</span>
   <button id="btnUpgrade" class="btn small primary">&#128081; Upgrade</button></span>
 </footer>
 
