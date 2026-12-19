@@ -103,8 +103,8 @@ test('v0.7.2 Depositphotos ZIPs: no pairs -> nothing written, clear error', () =
 });
 
 test('v0.7.2 wiring: button, IPC, upload pack, help, version, whats new', () => {
-  assert.strictEqual(core.APP_VERSION, '0.8.1');
-  assert.strictEqual(core.CHANGELOG[0].version, '0.8.1');
+  assert.strictEqual(core.APP_VERSION, '0.8.2');
+  assert.strictEqual(core.CHANGELOG[0].version, '0.8.2');
   assert.ok(core.CHANGELOG.find(e => e.version === '0.7.1').items.some(i => /Depositphotos/.test(i)));
   assert.ok(html.includes('btnDepositphotosZips'));
   assert.ok(html.includes('Depositphotos ZIPs (EPS+JPG)'));
@@ -113,5 +113,5 @@ test('v0.7.2 wiring: button, IPC, upload pack, help, version, whats new', () => 
   assert.ok(preload.includes('createDepositphotosZips'));
   assert.ok(main.includes("ipcMain.handle('pack:depositphotos'"));
   assert.ok(main.includes("agency === 'depositphotos'")); // upload pack path
-  assert.ok(html.includes('v0.8.1'));
+  assert.ok(html.includes('v0.8.2'));
 });
