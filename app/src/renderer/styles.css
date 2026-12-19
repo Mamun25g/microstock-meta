@@ -181,8 +181,12 @@ main.dragging{border-color:var(--accent);background:var(--accent-soft)}
 .settings-panels label.check{flex-direction:row;color:var(--text);align-items:center}
 .settings-panels .row{display:flex;gap:10px;align-items:center}
 .market-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.market-grid label{flex-direction:row;align-items:center;background:var(--card2);
+ .market-grid label{flex-direction:row;align-items:center;background:var(--card2);
   border:1px solid var(--border-soft);border-radius:10px;padding:10px 12px;color:var(--text);cursor:pointer}
+.api-key-list{display:flex;flex-direction:column;gap:7px;max-height:220px;overflow:auto}
+.api-key-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 11px;background:var(--card2);border:1px solid var(--border-soft);border-radius:9px}
+.api-key-row small{display:block;color:var(--muted);margin-top:3px;font-size:11px}
+.api-key-row>span:last-child{white-space:nowrap}
 
 /* ---------- toast ---------- */
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--card2);
