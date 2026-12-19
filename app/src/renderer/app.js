@@ -83,7 +83,7 @@ async function loadSettings() {
   $('setEmbedBackup').checked = state.settings.embedBackup !== false;
   $('chkEmbedOverwrite').checked = !!state.settings.embedOverwrite;
   updateEmbedFolderLabel();
-  $('keyState').textContent = r.hasApiKey ? ('(saved: ' + r.keyMasked + (r.encryptionAvailable ? ', encrypted' : '') + ')') : '(no key saved yet)';
+  $('keyState').textContent = r.hasApiKey ? ('(' + (state.apiKeys.length ? state.apiKeys.length + ' multi-key(s) saved' : 'legacy key saved') + (r.encryptionAvailable ? ', encrypted' : '') + ')') : '(no key saved yet)';
   updateGeminiPill();
 }
 function renderApiKeyList() {
