@@ -36,5 +36,5 @@ test('global .hidden rule exists so banner/buttons actually hide', () => {
 
 test('version is 0.6.0', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.strictEqual(pkg.version, '0.8.1');
+  assert.strictEqual(pkg.version, '0.8.2');
 });
