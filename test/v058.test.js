@@ -220,7 +220,7 @@ test('v0.5.8 video embed: MOV copy + in-place Save All Changes path', async () =
 
 test('v0.5.8 wiring: version, video exts, backup IPC, restore banner, video prompt enabled', () => {
   const pkg = require('../package.json');
-  assert.strictEqual(pkg.version, '0.6.0');
+  assert.strictEqual(pkg.version, '0.6.1');
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
   assert.match(main, /'\.mp4', '\.mov'/);
   assert.match(main, /backup:saveSync/);

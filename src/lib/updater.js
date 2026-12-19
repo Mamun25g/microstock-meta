@@ -1,9 +1,9 @@
 'use strict';
 /* Auto-update helpers (pure, testable). The actual update engine is
- * electron-updater against GitHub Releases (Mamun25g/microstock-meta). */
+ * electron-updater against GitHub Releases (Mamun25g/microstock-meta-by-mamun). */
 
 const UPDATE_OWNER = 'Mamun25g';
-const UPDATE_REPO = 'microstock-meta';
+const UPDATE_REPO = 'microstock-meta-by-mamun';
 
 /* Turn raw electron-updater / network errors into short, friendly English.
  * Never leak stack traces or raw HTTP dumps into the UI. */
