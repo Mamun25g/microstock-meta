@@ -193,10 +193,10 @@ ipcMain.handle('keys:addBulk', (_e, text) => {
   const raw=loadSettingsRaw();
   const list=Array.isArray(raw.geminiApiKeys)?raw.geminiApiKeys:[];
   const existing=new Set(decryptGeminiKeys(raw).map(k=>k.key));
-  const incoming=String(text||'').split(/[\\r\\n,;]+/).map(s=>s.trim()).filter(Boolean);
+  const incoming=String(text||'').split(/[\r\n,;]+/).map(s=>s.trim()).filter(Boolean);
   let added=0, duplicates=0, invalid=0;
   for(const key of incoming){
-    if(!/^AIza[\\w-]{20,}$/.test(key)){invalid++;continue;}
+    if(!/^AIza[\w-]{20,}$/.test(key)){invalid++;continue;}
     if(existing.has(key)){duplicates++;continue;}
     if(list.length>=15) break;
     const stored=encryptSecret(key);
