@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/v0.6.0
+      - mamun/updater-v061-clean
     paths:
       - "src/**"
       - "test/**"
