@@ -1,5 +1,5 @@
 'use strict';
-/* v0.8.1 Sign Up + approval: Login/Sign Up tabs on the overlay,
+/* v0.8.2 Sign Up + approval: Login/Sign Up tabs on the overlay,
  * POST /auth/signup {name,email,password,machineId,machineName}
  * (201 pending approval, or token+user when auto-approved, 409
  * email_exists), pending_approval login error, and the built-in
@@ -21,7 +21,7 @@ const preload = read('src/preload.js');
 const css = read('src/renderer/styles.css');
 const coreSrc = read('src/lib/core.js');
 
-test('v0.8.1 DEFAULT_SERVER_URL fallback: settings wins, default used, both empty = no login', () => {
+test('v0.8.2 DEFAULT_SERVER_URL fallback: settings wins, default used, both empty = no login', () => {
   // Shipped empty until the server is deployed: no login required.
   assert.strictEqual(core.DEFAULT_SERVER_URL, '');
   assert.strictEqual(auth.DEFAULT_SERVER_URL, '');
@@ -51,7 +51,7 @@ test('v0.8.1 DEFAULT_SERVER_URL fallback: settings wins, default used, both empt
   assert.ok(app.includes('MetaCore.effectiveServerUrl(state.settings.accountServerUrl)'));
 });
 
-test('v0.8.1 signup/login error message mapping', () => {
+test('v0.8.2 signup/login error message mapping', () => {
   const m = core.authErrorMessage;
   // Pending approval on login: exact clear message.
   assert.match(m({ code: 'pending_approval', status: 403 }, 'login'),
@@ -79,7 +79,7 @@ test('v0.8.1 signup/login error message mapping', () => {
     /Wrong email or password/);
 });
 
-/* Mock account server implementing the v0.8.1 signup contract. */
+/* Mock account server implementing the v0.8.2 signup contract. */
 function startMockServer() {
   const seen = { signups: [], logins: [] };
   const server = http.createServer((req, res) => {
@@ -122,7 +122,7 @@ function startMockServer() {
   });
 }
 
-test('v0.8.1 mock server: signup pending, auto-approve, duplicate, weak, pending login', async () => {
+test('v0.8.2 mock server: signup pending, auto-approve, duplicate, weak, pending login', async () => {
   const { server, seen, url } = await startMockServer();
   const machine = {
     machineId: '11111111-2222-4333-8444-555555555555', machineName: 'TEST-PC'
@@ -185,7 +185,7 @@ test('v0.8.1 mock server: signup pending, auto-approve, duplicate, weak, pending
   }
 });
 
-test('v0.8.1 signup unreachable server -> network_error -> cannot-reach message', async () => {
+test('v0.8.2 signup unreachable server -> network_error -> cannot-reach message', async () => {
   await assert.rejects(
     auth.signup({
       serverUrl: 'http://127.0.0.1:1', name: 'A', email: 'a@b.com',
@@ -195,7 +195,7 @@ test('v0.8.1 signup unreachable server -> network_error -> cannot-reach message'
       /Cannot reach the account server/.test(core.authErrorMessage(e, 'signup')));
 });
 
-test('v0.8.1 wiring: tabs, signup form, IPC, settings note, help', () => {
+test('v0.8.2 wiring: tabs, signup form, IPC, settings note, help', () => {
   for (const id of ['tabLogin', 'tabSignup', 'loginForm', 'signupForm',
     'signupName', 'signupEmail', 'signupPassword', 'signupPasswordConfirm',
     'btnSignup', 'loginSuccess', 'loginError', 'btnLogin']) {
@@ -231,16 +231,16 @@ test('v0.8.1 wiring: tabs, signup form, IPC, settings note, help', () => {
   assert.ok(css.includes('.login-success'));
 });
 
-test('v0.8.1 version, whats new, help', () => {
-  assert.strictEqual(core.APP_VERSION, '0.8.1');
-  assert.strictEqual(require('../package.json').version, '0.8.1');
-  assert.strictEqual(core.CHANGELOG[0].version, '0.8.1');
+test('v0.8.2 version, whats new, help', () => {
+  assert.strictEqual(core.APP_VERSION, '0.8.2');
+  assert.strictEqual(require('../package.json').version, '0.8.2');
+  assert.strictEqual(core.CHANGELOG[0].version, '0.8.2');
   assert.ok(core.CHANGELOG[0].items.some(i => /Sign Up/.test(i)));
   assert.ok(core.CHANGELOG[0].items.some(i => /waiting for approval/.test(i)));
   assert.ok(core.CHANGELOG[0].items.some(i => /already has an account/.test(i)));
   assert.strictEqual(core.CHANGELOG[1].version, '0.8.0');
-  assert.ok(html.includes('v0.8.1'));
-  assert.ok(html.includes('Version: v0.8.1'));
+  assert.ok(html.includes('v0.8.2'));
+  assert.ok(html.includes('Version: v0.8.2'));
   assert.strictEqual(core.shouldShowWhatsNew('0.8.0'), true);
-  assert.strictEqual(core.shouldShowWhatsNew('0.8.1'), false);
+  assert.strictEqual(core.shouldShowWhatsNew('0.8.2'), false);
 });
