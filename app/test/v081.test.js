@@ -238,7 +238,8 @@ test('v0.8.2 version, whats new, help', () => {
   assert.ok(core.CHANGELOG[0].items.some(i => /Sign Up/.test(i)));
   assert.ok(core.CHANGELOG[0].items.some(i => /waiting for approval/.test(i)));
   assert.ok(core.CHANGELOG[0].items.some(i => /already has an account/.test(i)));
-  assert.strictEqual(core.CHANGELOG[1].version, '0.8.0');
+  assert.strictEqual(core.CHANGELOG[1].version, '0.8.1');
+  assert.strictEqual(core.CHANGELOG[2].version, '0.8.0');
   assert.ok(html.includes('v0.8.2'));
   assert.ok(html.includes('Version: v0.8.2'));
   assert.strictEqual(core.shouldShowWhatsNew('0.8.0'), true);
