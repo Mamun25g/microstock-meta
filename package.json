@@ -86,7 +86,7 @@
     "start": "electron .",
     "test": "node --test test/*.test.js"
   },
-  "version": "0.6.0",
+  "version": "0.6.1",
   "dependencies": {
     "electron-updater": "^6.8.11",
     "exiftool-vendored": "^39.5.0",
