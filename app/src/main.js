@@ -51,6 +51,23 @@ function decryptKey(raw) {
   if (!raw || !raw.apiKeyEnc) return '';
   return decryptSecret(raw.apiKeyEnc, raw.keyEncrypted);
 }
+function decryptApiKeys(raw) {
+  const list = Array.isArray(raw && raw.apiKeysEnc) ? raw.apiKeysEnc
+    .map(item => decryptSecret(item.enc, item.encrypted)).filter(Boolean) : [];
+  const legacy = decryptKey(raw);
+  return Array.from(new Set([legacy, ...list].filter(Boolean))).slice(0, 15);
+}
+function maskApiKey(key) { return '••••••••' + key.slice(-4); }
+function saveApiKeys(raw, keys) {
+  const clean = Array.from(new Set((keys || []).map(k => String(k || '').trim()).filter(Boolean))).slice(0, 15);
+  raw.apiKeysEnc = clean.map(key => encryptSecret(key));
+  // Keep the legacy single-key field populated for backward compatibility.
+  if (clean.length) {
+    const legacy = encryptSecret(clean[0]);
+    raw.apiKeyEnc = legacy.enc; raw.keyEncrypted = legacy.encrypted;
+  } else { raw.apiKeyEnc = ''; raw.keyEncrypted = false; }
+  return clean;
+}
 function writeSettingsRaw(raw) {
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
   fs.writeFileSync(settingsPath(), JSON.stringify(raw, null, 2));
@@ -59,8 +76,9 @@ function writeSettingsRaw(raw) {
 function publicSettings() {
   const raw = loadSettingsRaw();
   const s = core.sanitizeSettings(raw.settings);
-  const key = decryptKey(raw);
-  return { settings: s, hasApiKey: !!key, keyMasked: key ? '••••••••' + key.slice(-4) : '', encryptionAvailable: safeStorage.isEncryptionAvailable() };
+  const keys = decryptApiKeys(raw);
+  return { settings: s, hasApiKey: keys.length > 0, keyMasked: keys[0] ? maskApiKey(keys[0]) : '',
+    apiKeyCount: keys.length, keyMasks: keys.map(maskApiKey), encryptionAvailable: safeStorage.isEncryptionAvailable() };
 }
 
 function saveSettings(payload) {
@@ -78,7 +96,8 @@ function saveSettings(payload) {
     out.apiKeyEnc = stored.enc;
     out.keyEncrypted = stored.encrypted;
   }
-  if (payload.clearApiKey) { out.apiKeyEnc = ''; out.keyEncrypted = false; }
+  if (Array.isArray(payload.apiKeys)) saveApiKeys(out, payload.apiKeys);
+  else if (payload.clearApiKey) { out.apiKeyEnc = ''; out.keyEncrypted = false; out.apiKeysEnc = []; }
   if (core.effectiveServerUrl(settings.accountServerUrl) !== oldServerUrl) {
     // A token belongs to one server: changing the effective URL signs
     // this PC out (clearing Settings falls back to the built-in
@@ -503,13 +522,29 @@ async function callGemini(prompt, req, settings, apiKey) {
     mimeType: req.mimeType || 'image/jpeg'
   }));
 }
+async function callGeminiWithKeyRotation(prompt, req, settings, raw) {
+  const keys = decryptApiKeys(raw);
+  if (!keys.length) throw new Error('Please add a Gemini API key in Settings.');
+  let lastError;
+  for (let i = 0; i < keys.length; i++) {
+    try { return await callGemini(prompt, req, settings, keys[i]); }
+    catch (error) {
+      lastError = error;
+      const status = Number(error && (error.status || error.statusCode || (error.response && error.response.status)));
+      // Rotate only on explicit rate-limit responses. Invalid requests and
+      // authentication errors are not hidden by trying unrelated keys.
+      if (status !== 429 || i === keys.length - 1) throw error;
+    }
+  }
+  throw lastError || new Error('Gemini request failed.');
+}
 
 ipcMain.handle('ai:generate', async (_e, req) => {
   assertCanGenerate();
   const raw = loadSettingsRaw();
   const settings = core.sanitizeSettings(Object.assign({}, raw.settings || {}, (req && req.settings) || {}));
   const prompt = core.buildPrompt(settings, (req && (req.filename || req.fileType)) || '');
-  return callGemini(prompt, req || {}, settings, decryptKey(raw));
+  return callGeminiWithKeyRotation(prompt, req || {}, settings, raw);
 });
 
 /* Reverse Prompt Generator (v0.7.0): image -> 60-70 word AI prompt. */
@@ -517,7 +552,7 @@ ipcMain.handle('ai:reversePrompt', async (_e, req) => {
   assertCanGenerate();
   const raw = loadSettingsRaw();
   const settings = core.sanitizeSettings(raw.settings);
-  const text = await callGemini(core.buildReversePrompt(), req || {}, settings, decryptKey(raw));
+  const text = await callGeminiWithKeyRotation(core.buildReversePrompt(), req || {}, settings, raw);
   return core.cleanReversePrompt(text);
 });
 
